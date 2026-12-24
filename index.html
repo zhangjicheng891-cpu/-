@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="《深蓝漂流》——第一人称海底探索生存游戏。在沉睡的陨坑海域中采集、扫描、制造，修复救援信标。" />
+    <title>深蓝漂流</title>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <div id="loading" class="overlay">
+      <div class="panel glass">
+        <p class="eyebrow">深海求生</p>
+        <h1>深蓝漂流</h1>
+        <p id="loading-text">正在生成海底陨坑…</p>
+      </div>
+    </div>
+
+    <div id="title-screen" class="overlay hidden">
+      <div class="title-card glass">
+        <p class="eyebrow">第一人称海底探索生存</p>
+        <h1>深蓝漂流</h1>
+        <p class="subtitle">救生舱漂在沉睡的陨坑海面上。氧气、食物与深渊中的巨影，都在等你下潜。</p>
+        <ul class="hint-list">
+          <li><kbd>WASD</kbd> 游动</li>
+          <li><kbd>鼠标</kbd> 视角</li>
+          <li><kbd>Space</kbd> 上浮</li>
+          <li><kbd>C</kbd> 下潜</li>
+          <li><kbd>E</kbd> 互动</li>
+          <li><kbd>Tab</kbd> 背包</li>
+        </ul>
+        <button id="btn-start" type="button">开始下潜</button>
+      </div>
+    </div>
+
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="compass glass" id="compass">
+          <div class="compass-strip" id="compass-strip"></div>
+          <div class="compass-needle"></div>
+          <div class="beacon-row" id="beacon-row"></div>
+        </div>
+        <div class="depth-box glass">
+          <span class="label">深度</span>
+          <strong id="depth-value">0 m</strong>
+          <span id="biome-label">浅滩珊瑚礁</span>
+        </div>
+      </div>
+
+      <div class="crosshair" id="crosshair"></div>
+      <div id="interact-prompt" class="prompt hidden"></div>
+      <div id="scan-wrap" class="scan-wrap hidden">
+        <div class="scan-label" id="scan-label">扫描中</div>
+        <div class="scan-bar"><i id="scan-fill"></i></div>
+      </div>
+
+      <div class="vitals glass">
+        <div class="vital">
+          <span>O₂</span>
+          <div class="bar"><i id="bar-o2"></i></div>
+          <em id="val-o2">45</em>
+        </div>
+        <div class="vital">
+          <span>HP</span>
+          <div class="bar hp"><i id="bar-hp"></i></div>
+          <em id="val-hp">100</em>
+        </div>
+        <div class="vital">
+          <span>饱食</span>
+          <div class="bar food"><i id="bar-food"></i></div>
+          <em id="val-food">100</em>
+        </div>
+        <div class="vital">
+          <span>水分</span>
+          <div class="bar water"><i id="bar-water"></i></div>
+          <em id="val-water">100</em>
+        </div>
+      </div>
+
+      <div class="hud-tools glass" id="tool-row">
+        <span data-tool="hand">1 采集</span>
+        <span data-tool="scan">2 扫描</span>
+        <span data-tool="light">3 头灯</span>
+      </div>
+
+      <div id="toast" class="toast hidden"></div>
+      <div id="warn-depth" class="warn hidden">抗压极限警告：船体与身体正在承受深水压力</div>
+      <div id="warn-bound" class="warn bound hidden">已接近陨坑边缘，请向救生舱方向返回</div>
+      <div id="warn-o2" class="warn o2 hidden">氧气即将耗尽</div>
+      <div id="lock-hint" class="lock-hint hidden">点击画面锁定鼠标视角 · 未锁定时可按住拖动环视</div>
+      <div id="damage-flash"></div>
+    </div>
+
+    <div id="pause-menu" class="overlay hidden">
+      <div class="panel glass">
+        <h2>已暂停</h2>
+        <button id="btn-resume" type="button">继续下潜</button>
+        <button id="btn-restart" type="button">重新开始</button>
+        <button id="btn-controls" type="button">操作说明</button>
+        <button id="btn-mute" type="button">静音开关</button>
+        <div id="controls-help" class="help hidden">
+          <p>WASD 游动，Shift 加速，Space 上浮 / 跃出水面，C 或 Ctrl 下潜。</p>
+          <p>E 采集、捕捉、进入救生舱。F 或 2 扫描。Tab / I 打开背包与图鉴。</p>
+          <p>制造台位于救生舱内。L 开关头灯。M 静音。Esc 暂停。</p>
+        </div>
+      </div>
+    </div>
+
+    <div id="inventory-panel" class="overlay hidden">
+      <div class="inv-card glass">
+        <header>
+          <h2>生存终端</h2>
+          <nav>
+            <button type="button" data-tab="items" class="tab active">物品</button>
+            <button type="button" data-tab="craft" class="tab">制造</button>
+            <button type="button" data-tab="codex" class="tab">图鉴</button>
+          </nav>
+          <button id="btn-close-inv" type="button" class="ghost">关闭</button>
+        </header>
+        <p id="craft-hint" class="muted">快捷查看可随时打开。完整制造需靠近或进入救生舱。</p>
+        <div id="tab-items" class="tab-body"></div>
+        <div id="tab-craft" class="tab-body hidden"></div>
+        <div id="tab-codex" class="tab-body hidden"></div>
+      </div>
+    </div>
+
+    <div id="death-screen" class="overlay hidden">
+      <div class="panel glass">
+        <h2>生命信号中断</h2>
+        <p id="death-reason">你没能回到救生舱。</p>
+        <button id="btn-retry" type="button">重新下潜</button>
+      </div>
+    </div>
+
+    <div id="victory-screen" class="overlay hidden">
+      <div class="panel glass victory">
+        <p class="eyebrow">救援信标已修复</p>
+        <h2>信号刺破海面</h2>
+        <p>轨道上的搜救船收到了你的坐标。陨坑仍在呼吸，你可以继续探索这片深海。</p>
+        <button id="btn-keep" type="button">继续探索</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,452 @@
+import * as THREE from 'three'
+import { GameAudio } from './audio.ts'
+import { Entities, type Interactable } from './entities.ts'
+import { Hud } from './hud.ts'
+import { Inventory, ITEM_NAME, RECIPES, type BlueprintId, type ItemId } from './inventory.ts'
+import { wrapAngle } from './math.ts'
+import { Player } from './player.ts'
+import { Survival } from './survival.ts'
+import { World } from './world.ts'
+import { biomeAt } from './worldgen.ts'
+
+type Mode = 'title' | 'playing' | 'paused' | 'inventory' | 'dead' | 'victory'
+
+const WRECK_UNLOCK: { scan: string; blueprints: BlueprintId[]; part: boolean }[] = [
+  { scan: 'wreckShallows', blueprints: ['medkit'], part: true },
+  { scan: 'wreckKelp', blueprints: ['swimFins', 'headlamp'], part: true },
+  { scan: 'wreckTrench', blueprints: ['depthModule'], part: true },
+  { scan: 'wreckVent', blueprints: ['rescueBeacon'], part: false },
+]
+
+export class Game {
+  private world: World
+  private player = new Player()
+  private survival = new Survival()
+  private inv = new Inventory()
+  private hud = new Hud()
+  private audio = new GameAudio()
+  private entities: Entities
+  private keys = new Set<string>()
+  private mode: Mode = 'title'
+  private tool: 'hand' | 'scan' | 'light' = 'hand'
+  private time = 0
+  private last = performance.now()
+  private scanTarget: Interactable | null = null
+  private scanProgress = 0
+  private pointerLocked = false
+  private headlampOn = false
+  private won = false
+  private canvas: HTMLCanvasElement
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas
+    this.hud.showLoading('正在生成海底陨坑…')
+    this.world = new World(canvas)
+    this.entities = new Entities(this.world)
+    this.bind()
+    this.hud.hideLoading()
+    this.hud.showTitle()
+    this.loop(this.last)
+    this.exposeDebug()
+  }
+
+  private bind(): void {
+    window.addEventListener('resize', () => this.world.resize())
+    window.addEventListener('keydown', (e) => this.onKey(e, true))
+    window.addEventListener('keyup', (e) => this.onKey(e, false))
+    window.addEventListener('mousemove', (e) => this.onMouse(e))
+    this.canvas.addEventListener('mousedown', (e) => this.onCanvasDown(e))
+    window.addEventListener('mouseup', () => {
+      this.player.dragging = false
+    })
+    document.addEventListener('pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === this.canvas
+    })
+
+    document.getElementById('btn-start')?.addEventListener('click', () => this.start())
+    document.getElementById('btn-resume')?.addEventListener('click', () => this.resume())
+    document.getElementById('btn-restart')?.addEventListener('click', () => this.restart())
+    document.getElementById('btn-retry')?.addEventListener('click', () => this.restart())
+    document.getElementById('btn-keep')?.addEventListener('click', () => this.keepExploring())
+    document.getElementById('btn-controls')?.addEventListener('click', () => {
+      document.getElementById('controls-help')?.classList.toggle('hidden')
+    })
+    document.getElementById('btn-mute')?.addEventListener('click', () => this.toggleMute())
+    document.getElementById('btn-close-inv')?.addEventListener('click', () => this.closeInventory())
+
+    document.getElementById('inventory-panel')?.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement
+      const tab = t.getAttribute('data-tab')
+      if (tab === 'items' || tab === 'craft' || tab === 'codex') {
+        this.hud.tab = tab
+        this.hud.renderInventory(this.inv, this.canCraftHere())
+      }
+      const use = t.getAttribute('data-use') as ItemId | null
+      if (use === 'cookedFish' || use === 'filteredWater' || use === 'medkit') {
+        if (this.survival.consume(use, this.inv)) {
+          this.hud.toast(`已使用${ITEM_NAME[use]}`)
+          this.hud.renderInventory(this.inv, this.canCraftHere())
+        }
+      }
+      const craft = t.getAttribute('data-craft') as BlueprintId | null
+      if (craft) this.tryCraft(craft)
+    })
+  }
+
+  private start(): void {
+    this.audio.unlock()
+    this.player.reset()
+    this.mode = 'playing'
+    this.hud.showPlay()
+    this.requestLock()
+  }
+
+  private restart(): void {
+    this.player.reset()
+    this.survival.reset()
+    this.inv.reset()
+    this.entities.reset()
+    this.won = false
+    this.headlampOn = false
+    this.world.headlamp.intensity = 0
+    this.hud.setDeath(false)
+    this.hud.setVictory(false)
+    this.hud.setPaused(false)
+    this.hud.setInventory(false)
+    this.mode = 'playing'
+    this.hud.showPlay()
+    this.requestLock()
+  }
+
+  private resume(): void {
+    this.mode = 'playing'
+    this.hud.setPaused(false)
+    this.requestLock()
+  }
+
+  private keepExploring(): void {
+    this.hud.setVictory(false)
+    this.mode = 'playing'
+    this.requestLock()
+  }
+
+  private toggleMute(): void {
+    this.audio.unlock()
+    const muted = this.audio.toggleMute()
+    this.hud.toast(muted ? '已静音' : '声音已开启')
+  }
+
+  private requestLock(): void {
+    const req = this.canvas.requestPointerLock()
+    if (req && typeof (req as Promise<void>).catch === 'function') {
+      void (req as Promise<void>).catch(() => undefined)
+    }
+  }
+
+  private onCanvasDown(e: MouseEvent): void {
+    if (this.mode !== 'playing') return
+    this.audio.unlock()
+    if (!this.pointerLocked) {
+      this.requestLock()
+      this.player.dragging = true
+      this.player.lastX = e.clientX
+      this.player.lastY = e.clientY
+    }
+  }
+
+  private onMouse(e: MouseEvent): void {
+    if (this.mode !== 'playing') return
+    if (this.pointerLocked) {
+      this.player.look(e.movementX, e.movementY)
+      return
+    }
+    if (this.player.dragging) {
+      this.player.look(e.clientX - this.player.lastX, e.clientY - this.player.lastY)
+      this.player.lastX = e.clientX
+      this.player.lastY = e.clientY
+    }
+  }
+
+  private onKey(e: KeyboardEvent, down: boolean): void {
+    if (['Tab', 'Space'].includes(e.code)) e.preventDefault()
+    if (down) this.keys.add(e.code)
+    else this.keys.delete(e.code)
+    if (!down) return
+
+    if (e.code === 'KeyM') this.toggleMute()
+
+    if (this.mode === 'title') return
+
+    if (e.code === 'Escape') {
+      if (this.mode === 'inventory') this.closeInventory()
+      else if (this.mode === 'paused') this.resume()
+      else if (this.mode === 'playing') {
+        this.mode = 'paused'
+        this.hud.setPaused(true)
+        document.exitPointerLock()
+      }
+      return
+    }
+
+    if (this.mode === 'paused' || this.mode === 'dead' || this.mode === 'victory') return
+
+    if (e.code === 'Tab' || e.code === 'KeyI') {
+      if (this.mode === 'inventory') this.closeInventory()
+      else this.openInventory()
+      return
+    }
+
+    if (this.mode !== 'playing') return
+
+    if (e.code === 'Digit1') this.tool = 'hand'
+    if (e.code === 'Digit2' || e.code === 'KeyF') this.tool = 'scan'
+    if (e.code === 'Digit3') this.tool = this.inv.upgrades.headlamp ? 'light' : this.tool
+    if (e.code === 'KeyL' && this.inv.upgrades.headlamp) {
+      this.headlampOn = !this.headlampOn
+      this.world.headlamp.intensity = this.headlampOn ? 3.4 : 0
+      this.hud.toast(this.headlampOn ? '头灯已开启' : '头灯已关闭')
+    }
+    if (e.code === 'KeyE') this.interact()
+  }
+
+  private openInventory(): void {
+    this.mode = 'inventory'
+    this.hud.setInventory(true)
+    this.hud.renderInventory(this.inv, this.canCraftHere())
+    document.exitPointerLock()
+  }
+
+  private closeInventory(): void {
+    this.hud.setInventory(false)
+    this.mode = 'playing'
+    this.requestLock()
+  }
+
+  private canCraftHere(): boolean {
+    return this.player.insidePod || this.player.nearPod()
+  }
+
+  private tryCraft(id: BlueprintId): void {
+    if (!this.canCraftHere()) {
+      this.hud.toast('需要靠近救生舱制造台')
+      return
+    }
+    const recipe = RECIPES.find((r) => r.id === id)
+    if (!recipe) return
+    if (!this.inv.craft(recipe)) {
+      this.hud.toast('材料不足或图纸未解锁')
+      return
+    }
+    this.audio.fabricator()
+    this.survival.applyUpgrades(this.inv)
+    this.hud.toast(`已制造 ${recipe.name}`)
+    this.hud.renderInventory(this.inv, true)
+    if (recipe.output === 'rescueBeacon') {
+      this.won = true
+      this.mode = 'victory'
+      this.hud.setVictory(true)
+      document.exitPointerLock()
+    }
+  }
+
+  private interact(): void {
+    const target = this.entities.nearest(this.player.pos, this.player.yaw, this.player.pitch, this.player.insidePod)
+    if (!target) return
+    if (target.kind === 'pod') {
+      this.player.enterPod()
+      this.hud.toast('已进入救生舱，氧气正在补充')
+      return
+    }
+    if (target.kind === 'exit') {
+      this.player.exitPod()
+      this.hud.toast('离开救生舱')
+      return
+    }
+    if (target.kind === 'fabricator') {
+      this.openInventory()
+      this.hud.tab = 'craft'
+      this.hud.renderInventory(this.inv, true)
+      return
+    }
+    if (target.kind === 'resource' || target.kind === 'fish') {
+      if (!target.item) return
+      this.entities.take(target)
+      this.inv.add(target.item, 1)
+      this.audio.pickup()
+      this.hud.toast(`获得 ${ITEM_NAME[target.item]}`)
+      return
+    }
+    if (target.kind === 'wreck') {
+      this.collectWreck(target)
+    }
+  }
+
+  private collectWreck(target: Interactable): void {
+    const idx = target.wreckIndex ?? 0
+    const info = WRECK_UNLOCK[idx]
+    if (!this.inv.scanned.has(info.scan)) {
+      this.hud.toast('请先扫描残骸以解读数据')
+      return
+    }
+    if (target.taken) return
+    if (info.part) {
+      this.inv.add('beaconPart', 1)
+      this.hud.toast('获得 信标零件')
+    } else {
+      this.inv.add('glowCrystal', 1)
+      this.hud.toast('科技舱中发现发光晶体')
+    }
+    this.inv.add('scrapMetal', 1)
+    target.taken = true
+    this.audio.pickup()
+  }
+
+  private updateScan(dt: number, target: Interactable | null): void {
+    const scanning = this.tool === 'scan' || this.keys.has('KeyF')
+    if (!scanning || !target?.scanId) {
+      this.scanTarget = null
+      this.scanProgress = 0
+      this.hud.setScan(null)
+      return
+    }
+    if (this.scanTarget !== target) {
+      this.scanTarget = target
+      this.scanProgress = 0
+    }
+    this.scanProgress += dt / 2.1
+    this.audio.scanner()
+    this.hud.setScan(Math.min(1, this.scanProgress), `扫描 ${target.label}`)
+    if (this.scanProgress >= 1 && target.scanId) {
+      const first = !this.inv.scanned.has(target.scanId)
+      this.inv.scanned.add(target.scanId)
+      if (target.kind === 'wreck' && target.wreckIndex !== undefined) {
+        const info = WRECK_UNLOCK[target.wreckIndex]
+        for (const bp of info.blueprints) {
+          if (this.inv.unlock(bp)) this.hud.toast(`解锁图纸：${RECIPES.find((r) => r.id === bp)?.name ?? bp}`)
+        }
+      }
+      if (first) this.hud.toast('图鉴已记录')
+      this.scanProgress = 0
+      this.hud.setScan(null)
+    }
+  }
+
+  private loop = (now: number): void => {
+    const dt = Math.min(0.05, (now - this.last) / 1000)
+    this.last = now
+    this.time += dt
+
+    const cam = this.world.camera
+    if (this.mode === 'title') {
+      this.world.updateTitleCamera(this.time)
+      this.world.updateAtmosphere(dt, cam.position.y, cam.position.x, cam.position.z, false)
+      this.world.updateDecor(dt, this.time)
+      this.entities.update(dt, cam.position, false)
+    } else if (this.mode === 'playing') {
+      this.tickPlay(dt)
+    } else {
+      this.player.applyCamera(cam)
+      this.world.updateAtmosphere(dt, cam.position.y, this.player.pos.x, this.player.pos.z, this.player.insidePod)
+      this.world.updateDecor(dt, this.time)
+    }
+
+    this.world.render()
+    requestAnimationFrame(this.loop)
+  }
+
+  private tickPlay(dt: number): void {
+    const move = this.player.update(dt, this.keys, this.world, this.inv.upgrades.swimFins)
+    this.player.applyCamera(this.world.camera)
+    const depth = this.player.insidePod ? 0 : Math.max(0, -this.player.pos.y)
+    const biome = biomeAt(this.player.pos.x, this.player.pos.z, this.world.sampleHeight(this.player.pos.x, this.player.pos.z))
+    this.world.updateAtmosphere(dt, this.world.camera.position.y, this.player.pos.x, this.player.pos.z, this.player.insidePod)
+    this.world.updateDecor(dt, this.time)
+
+    const threat = this.entities.update(dt, this.player.pos, this.player.insidePod)
+    if (threat.hit > 0) {
+      this.survival.hurt(threat.hit, '被深海掠食者撕咬，生命信号中断。')
+      this.hud.flashDamage()
+    }
+    if (threat.roar > 0.15) this.audio.roar(this.time, threat.roar)
+
+    const surv = this.survival.update(dt, {
+      underwater: this.player.underwater,
+      nearPod: this.player.nearPod(),
+      insidePod: this.player.insidePod,
+      depth,
+      inv: this.inv,
+    })
+
+    this.audio.setUnderwater(this.player.underwater, depth)
+    if (move.swimming && this.player.underwater && Math.random() < dt * 3) this.audio.swim()
+    if (move.splashed) this.audio.splash()
+    if (this.player.underwater && Math.random() < dt * 0.8) this.audio.bubble()
+    if (surv.lowO2) this.audio.warnOxygen(this.time)
+    if (surv.crush) this.audio.warnDepth(this.time)
+
+    const target = this.entities.nearest(this.player.pos, this.player.yaw, this.player.pitch, this.player.insidePod)
+    if (this.tool === 'scan') this.updateScan(dt, target)
+    else {
+      this.hud.setScan(null)
+      if (target) {
+        const key = target.kind === 'scan' ? '靠近后按 2 / F 扫描' : `[E] ${target.label}`
+        this.hud.setPrompt(target.kind === 'resource' ? `[E] 采集 ${ITEM_NAME[target.item ?? 'titanium']}` : key)
+      } else this.hud.setPrompt(null)
+    }
+
+    const beacons = [
+      { label: '救生舱', pos: new THREE.Vector3(0, 0, 0) },
+      ...this.world.wrecks.map((w, i) => ({
+        label: this.inv.scanned.has(WRECK_UNLOCK[i].scan) ? `残骸${i + 1}` : `未知信号${i + 1}`,
+        pos: w.position,
+      })),
+    ].map((b) => ({
+      label: b.label,
+      angle: wrapAngle(Math.atan2(b.pos.x - this.player.pos.x, b.pos.z - this.player.pos.z) - this.player.yaw),
+    }))
+
+    this.hud.update({
+      dt,
+      survival: this.survival,
+      depth,
+      biome: this.player.insidePod ? 'pod' : biome,
+      yaw: this.player.yaw,
+      tool: this.tool,
+      crush: surv.crush,
+      bound: move.nearBound,
+      lowO2: surv.lowO2,
+      beacons: this.player.insidePod ? [{ label: '救生舱内部', angle: 0 }] : beacons,
+    })
+    this.hud.setLockHint(!this.pointerLocked)
+
+    if (this.survival.dead) {
+      this.mode = 'dead'
+      this.hud.setDeath(true, this.survival.deathReason)
+      document.exitPointerLock()
+    }
+  }
+
+  private exposeDebug(): void {
+    const api = {
+      start: () => this.start(),
+      teleport: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
+        this.player.insidePod = false
+        this.player.pos.set(x, y, z)
+        this.player.yaw = yaw
+        this.player.pitch = pitch
+        this.player.vel.set(0, 0, 0)
+      },
+      getState: () => ({
+        mode: this.mode,
+        oxygen: this.survival.oxygen,
+        health: this.survival.health,
+        depth: Math.max(0, -this.player.pos.y),
+        insidePod: this.player.insidePod,
+        yaw: this.player.yaw,
+        pitch: this.player.pitch,
+        won: this.won,
+      }),
+    }
+    ;(window as unknown as { __SHENLAN__: typeof api }).__SHENLAN__ = api
+  }
+}
