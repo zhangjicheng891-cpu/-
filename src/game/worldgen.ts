@@ -1,5 +1,9 @@
 import { fbm, lerp, smoothstep } from './math.ts'
 
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v))
+}
+
 export const WORLD_SIZE = 520
 export const WORLD_HALF = WORLD_SIZE / 2
 export const GRID = 384
@@ -26,21 +30,21 @@ export function terrainHeight(x: number, z: number): number {
   const ridge = fbm(x * 0.03 + 19, z * 0.03 - 11, 3)
 
   let h: number
-  if (r < 78) {
-    const terrace = Math.round((-11.5 - n * 4.4) * 1.6) / 1.6
-    const valley = Math.sin(x * 0.045 + n * 2.2) * Math.cos(z * 0.038 - n2) * 1.6
-    const shelf = Math.max(0, 1 - Math.hypot(x - 8, z - 10) / 22) * 1.8
-    h = terrace - n2 * 1.4 + valley - shelf
-  } else if (r < 148) {
-    const t = (r - 78) / 70
-    h = lerp(-15, -40, t) - n * 7 - n2 * 2.4
+  const terrace = Math.round((-11.5 - n * 4.4) * 1.6) / 1.6
+  const valley = Math.sin(x * 0.045 + n * 2.2) * Math.cos(z * 0.038 - n2) * 1.6
+  const shelf = Math.max(0, 1 - Math.hypot(x - 8, z - 10) / 22) * 1.8
+  const shallowsH = terrace - n2 * 1.4 + valley - shelf
+  const kelpT = smoothstep(70, 96, r)
+  const kelpH = lerp(-15, -40, clamp01((r - 78) / 70)) - n * 7 - n2 * 2.4
+  if (r < 148) {
+    h = lerp(shallowsH, kelpH, kelpT)
   } else if (r < 208) {
     const t = (r - 148) / 60
     h = lerp(-42, -92, t) - n * 9 - ridge * 4
     const trench = Math.exp(-((z - 18) * (z - 18)) / 920) * smoothstep(150, 188, r)
     h -= trench * 22
-    const wall = smoothstep(8, 28, Math.abs(z - 18)) * trench
-    h += wall * 28
+    const wall = smoothstep(6, 42, Math.abs(z - 18)) * trench
+    h += wall * 22
     h += fbm(x * 0.11, z * 0.11, 3) * 5.2 * trench
     h += Math.max(0, fbm(x * 0.07 + 4, z * 0.07, 3) - 0.55) * 18 * trench
   } else {
@@ -73,6 +77,29 @@ export class HeightField {
         const x = -WORLD_HALF + (ix / GRID) * WORLD_SIZE
         const z = -WORLD_HALF + (iz / GRID) * WORLD_SIZE
         this.data[iz * (GRID + 1) + ix] = terrainHeight(x, z)
+      }
+    }
+    this.smoothSteepSlopes()
+    this.smoothSteepSlopes()
+    this.smoothSteepSlopes()
+    this.smoothSteepSlopes()
+    this.smoothSteepSlopes()
+    this.smoothSteepSlopes()
+  }
+
+  private smoothSteepSlopes(): void {
+    const stride = GRID + 1
+    const src = this.data.slice()
+    for (let iz = 1; iz < GRID; iz++) {
+      for (let ix = 1; ix < GRID; ix++) {
+        const i = iz * stride + ix
+        const c = src[i]
+        const avg =
+          (src[i - 1] + src[i + 1] + src[i - stride] + src[i + stride] + src[i - stride - 1] + src[i - stride + 1] + src[i + stride - 1] + src[i + stride + 1]) /
+          8
+        const steep = Math.abs(c - avg)
+        const w = Math.min(0.72, steep * 0.28)
+        this.data[i] = c * (1 - w) + avg * w
       }
     }
   }

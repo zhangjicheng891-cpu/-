@@ -12,7 +12,6 @@ export const HERO_ASSET_IDS = [
   'jellyfish',
   'thermal_vent',
   'stalker',
-  'leviathan',
   'wreckage_pod',
 ] as const
 
@@ -29,7 +28,6 @@ export const HERO_MANIFEST: Record<HeroAssetId, string> = {
   jellyfish: 'models/jellyfish.glb',
   thermal_vent: 'models/thermal_vent.glb',
   stalker: 'models/stalker.glb',
-  leviathan: 'models/leviathan.glb',
   wreckage_pod: 'models/wreckage_pod.glb',
 }
 

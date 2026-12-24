@@ -5,6 +5,7 @@ import { terrainHeight } from './worldgen.ts'
 import type { World } from './world.ts'
 import { createLeviathan, createResourceMesh, createStalker } from './models.ts'
 import { prepareCreatureClone } from './assets.ts'
+import { applySwimShader, faceMinusZ } from './cc0.ts'
 
 export type InteractKind = 'resource' | 'fish' | 'wreck' | 'scan' | 'pod' | 'fabricator' | 'exit'
 
@@ -72,14 +73,15 @@ export class Entities {
         it.mesh.visible = true
       }
     }
-    for (let i = 0; i < this.world.glowFishState.length; i++) this.world.glowFishState[i].s = randRange(1.6, 2.3)
-    for (let i = 0; i < this.world.saltFishState.length; i++) this.world.saltFishState[i].s = randRange(1.5, 2.15)
+    for (let i = 0; i < this.world.glowFishState.length; i++) this.world.glowFishState[i].s = randRange(0.85, 1.2)
+    for (let i = 0; i < this.world.saltFishState.length; i++) this.world.saltFishState[i].s = randRange(0.8, 1.15)
   }
 
-  update(dt: number, player: THREE.Vector3, inside: boolean): { hit: number; roar: number } {
+  update(dt: number, player: THREE.Vector3, inside: boolean, frozen = false): { hit: number; roar: number } {
     let hit = 0
     let roar = 0
     if (inside) return { hit, roar }
+    if (frozen) return { hit, roar }
 
     this.syncFishInteractables()
 
@@ -91,15 +93,28 @@ export class Entities {
       if (dist < aggro && player.y < 0) {
         toPlayer.normalize()
         p.mesh.position.addScaledVector(toPlayer, dt * (p.kind === 'stalker' ? 7.2 : 5.4))
-        p.mesh.lookAt(player)
-        if (p.kind === 'leviathan') roar = Math.max(roar, 1 - dist / 50)
+        if (p.kind === 'leviathan') {
+          faceMinusZ(p.mesh, player, true)
+          roar = Math.max(roar, 1 - dist / 50)
+        } else {
+          p.mesh.lookAt(player)
+        }
       } else {
         p.angle += dt * p.speed
         const x = p.home.x + Math.cos(p.angle) * p.radius
         const z = p.home.z + Math.sin(p.angle) * p.radius
         const y = this.world.sampleHeight(x, z) + (p.kind === 'leviathan' ? 10 : 4)
         p.mesh.position.lerp(new THREE.Vector3(x, y, z), 1 - Math.exp(-dt * 1.4))
-        p.mesh.rotation.y = -p.angle
+        if (p.kind === 'stalker') {
+          p.mesh.rotation.y = -p.angle
+        } else {
+          const next = new THREE.Vector3(
+            p.home.x + Math.cos(p.angle + 0.08) * p.radius,
+            y,
+            p.home.z + Math.sin(p.angle + 0.08) * p.radius,
+          )
+          faceMinusZ(p.mesh, next)
+        }
       }
       const floor = this.world.sampleHeight(p.mesh.position.x, p.mesh.position.z) + 2
       if (p.mesh.position.y < floor) p.mesh.position.y = floor
@@ -284,9 +299,12 @@ export class Entities {
       })
     }
     const home = new THREE.Vector3(160, -70, 10)
-    const mesh = this.world.assets?.clone('leviathan')
-      ? prepareCreatureClone(this.world.assets.clone('leviathan')!, 'leviathan')
-      : createLeviathan()
+    const plesio = this.world.cc0?.clone('plesiosaur-light') ?? null
+    const mesh = plesio ?? createLeviathan()
+    if (plesio) {
+      mesh.scale.setScalar(5.15)
+      applySwimShader(mesh, this.world.uniforms.time, 'leviathan')
+    }
     mesh.position.copy(home)
     this.world.scene.add(mesh)
     this.predators.push({ mesh, kind: 'leviathan', home, angle: 0, speed: 0.18, radius: 28, biteCd: 0 })
@@ -306,6 +324,7 @@ export class Entities {
       if (tail) tail.rotation.y = Math.sin(time * 7.5 + p.angle) * 0.45
       return
     }
+    if (p.mesh.userData.cc0 === 'plesiosaur-light') return
     const segs = p.mesh.userData.segs as THREE.Object3D[] | undefined
     if (segs) {
       for (let i = 0; i < segs.length; i++) {

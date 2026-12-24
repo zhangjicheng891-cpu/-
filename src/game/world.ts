@@ -50,6 +50,15 @@ import { loadQuality, settingsFor, type QualitySettings, type QualityTier } from
 import { PostPipeline } from './post.ts'
 import { Viewmodel } from './viewmodel.ts'
 import type { HeroLibrary } from './assets.ts'
+import {
+  applySwimShader,
+  extractSchoolGeometry,
+  faceMinusZ,
+  groundToTerrain,
+  tintMaterials,
+  type Cc0Library,
+  type Cc0ModelId,
+} from './cc0.ts'
 
 export interface WorldUniforms {
   time: { value: number }
@@ -79,12 +88,14 @@ export class World {
   readonly viewmodel: Viewmodel
   readonly textures: TextureLibrary
   readonly assets: HeroLibrary | null
+  readonly cc0: Cc0Library | null
   timeOfDay = 0.28
   quality: QualitySettings
   glowFish!: THREE.InstancedMesh
   saltFish!: THREE.InstancedMesh
   glowFishState: { x: number; y: number; z: number; a: number; s: number }[] = []
   saltFishState: { x: number; y: number; z: number; a: number; s: number }[] = []
+  private koiSchools: THREE.Group[] = []
 
   private bubbles: THREE.Points
   private bubbleVel: Float32Array
@@ -99,18 +110,75 @@ export class World {
   private water: THREE.Mesh
   private beaconPulse = 0
   private envMap: THREE.Texture | null = null
+  private fauna: { mesh: THREE.Group; kind: 'shark' | 'manta' | 'whale' | 'orca' | 'octopus'; home: THREE.Vector3; angle: number; speed: number; radius: number; yOff: number }[] = []
+  private portalRT: THREE.WebGLRenderTarget | null = null
+  private portalCam = new THREE.PerspectiveCamera(68, 1, 0.12, 420)
+  landmarks: { id: string; x: number; y: number; z: number }[] = []
 
-  constructor(canvas: HTMLCanvasElement, assets: HeroLibrary | null = null) {
+  faunaSnapshot(): { kind: string; x: number; y: number; z: number; fx: number; fz: number }[] {
+    const forward = new THREE.Vector3()
+    return this.fauna.map((f) => {
+      forward.set(0, 0, -1).applyQuaternion(f.mesh.quaternion)
+      return { kind: f.kind, x: f.mesh.position.x, y: f.mesh.position.y, z: f.mesh.position.z, fx: forward.x, fz: forward.z }
+    })
+  }
+
+  shotFreeze = false
+
+  parkFaunaShowcase(): void {
+    const slots: Record<string, [number, number, number, number]> = {
+      shark: [4.6, 1.5, 8.4, 1.5],
+      manta: [7.2, 5.4, 14.2, 2.15],
+      whale: [16.8, 5.0, 17.2, 1.7],
+      orca: [13.8, 2.2, 8.0, 1.42],
+      octopus: [-3.6, 0, 15.2, 3.4],
+    }
+    const used = new Set<string>()
+    for (const f of this.fauna) {
+      if (used.has(f.kind)) continue
+      const slot = slots[f.kind]
+      if (!slot) continue
+      used.add(f.kind)
+      const [x, yOff, z, scale] = slot
+      const y = this.sampleHeight(x, z) + 3.4 + yOff
+      f.mesh.position.set(x, y, z)
+      f.mesh.scale.setScalar(scale)
+      faceMinusZ(f.mesh, new THREE.Vector3(x - 12, y, z))
+      f.home.set(x, y, z)
+      f.yOff = y - this.sampleHeight(x, z)
+      f.radius = 0
+      f.speed = 0
+    }
+    this.shotFreeze = true
+  }
+
+  parkFaunaAway(keepOctopus = false): void {
+    for (const f of this.fauna) {
+      if (keepOctopus && f.kind === 'octopus') {
+        f.radius = 0
+        f.speed = 0
+        continue
+      }
+      f.mesh.position.set(-40, this.sampleHeight(-40, -40) + 18, -40)
+      f.home.copy(f.mesh.position)
+      f.radius = 0
+      f.speed = 0
+    }
+    this.shotFreeze = true
+  }
+
+  constructor(canvas: HTMLCanvasElement, assets: HeroLibrary | null = null, cc0: Cc0Library | null = null) {
     this.assets = assets
+    this.cc0 = cc0
     this.height = new HeightField()
     this.quality = settingsFor(loadQuality())
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.08, 900)
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: true })
     this.renderer.setPixelRatio(this.quality.dpr)
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.05
+    this.renderer.toneMappingExposure = 0.98
     this.renderer.shadowMap.enabled = this.quality.shadows
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
@@ -158,7 +226,7 @@ export class World {
     this.buildPod()
     this.buildInterior()
     this.buildFlora()
-    this.kelpMat = this.scene.userData.kelpMat as THREE.ShaderMaterial
+    this.kelpMat = (this.scene.userData.kelpMat as THREE.ShaderMaterial) ?? this.makeFallbackKelpMat()
     this.buildShafts()
     const bubblePack = this.buildBubbles()
     this.bubbles = bubblePack.points
@@ -167,7 +235,9 @@ export class World {
     this.buildVents()
     this.buildTrenchProps()
     this.buildWrecks()
+    this.buildLandmarks()
     this.buildFishSchools()
+    this.buildFauna()
     this.viewmodel = new Viewmodel(this.camera, this.assets)
     this.post = new PostPipeline(this.renderer, this.scene, this.camera, this.textures.droplet, this.quality)
     this.resize()
@@ -208,9 +278,10 @@ export class World {
     this.sun.target.position.set(x, 0, z)
     this.sun.intensity = THREE.MathUtils.lerp(0.4, 1.45, 1 - night)
     this.hemi.intensity = THREE.MathUtils.lerp(0.55, 0.95, 1 - night)
-    this.ambient.intensity = inside ? 0.55 : camY < 0 ? 0.42 : 0.28
-    this.fill.intensity = inside ? 0.35 : camY < 0 ? 1.6 : 0.25
-    this.rim.intensity = inside ? 0.1 : 0.32
+    this.ambient.intensity = inside ? 0.55 : camY < 0 ? 0.3 : 0.28
+    this.fill.intensity = inside ? 0.35 : camY < 0 ? 0.52 : 0.25
+    this.rim.intensity = inside ? 0.1 : 0.28
+    this.scene.environmentIntensity = inside ? 0.7 : camY < 0 ? 0.42 : 0.85
 
     const biome = biomeAt(x, z, this.sampleHeight(x, z))
     const depth = Math.max(0, -camY)
@@ -224,8 +295,8 @@ export class World {
       density = 0.012
     } else if (underwater) {
       if (biome === 'shallows') {
-        fog = new THREE.Color('#1f9aaa')
-        density = 0.011 + depth * 0.00014
+        fog = new THREE.Color('#249aa6')
+        density = 0.0148 + depth * 0.00016
       } else if (biome === 'kelp') {
         fog = new THREE.Color('#0f5a48')
         density = 0.016 + depth * 0.00018
@@ -243,7 +314,7 @@ export class World {
     sceneFog.color.copy(fog)
     sceneFog.density = density
     this.scene.background = fog
-    this.water.visible = !inside
+    this.water.visible = !inside && (!underwater || this.camera.rotation.x > 0.58)
     this.bubbles.visible = !inside
     this.plankton.visible = !inside && this.quality.particleScale > 0.4
     for (const shaft of this.shafts) shaft.visible = !inside && this.quality.godRays > 0
@@ -289,6 +360,15 @@ export class World {
 
     this.animateSchool(this.glowFish, this.glowFishState, time, 0.55)
     this.animateSchool(this.saltFish, this.saltFishState, time, 0.42)
+    for (let i = 0; i < this.koiSchools.length; i++) {
+      const koi = this.koiSchools[i]
+      const a = time * 0.18 + i
+      koi.position.x += Math.cos(a) * 0.01
+      koi.position.z += Math.sin(a * 0.9) * 0.01
+      koi.position.y = this.sampleHeight(koi.position.x, koi.position.z) + 3.3 + Math.sin(time + i) * 0.25
+      faceMinusZ(koi, new THREE.Vector3(koi.position.x + Math.cos(a), koi.position.y, koi.position.z + Math.sin(a)))
+    }
+    this.animateFauna(time)
   }
 
   updateTitleCamera(time: number): void {
@@ -327,8 +407,18 @@ export class World {
     })
   }
 
-  render(): void {
+  lastTriangles = 0
+  lastCalls = 0
+  frames = 0
+
+  render(inside = false): void {
+    this.renderer.info.autoReset = false
+    this.renderer.info.reset()
+    if (inside) this.renderPortal()
     this.post.render(this.scene, this.camera)
+    this.lastTriangles = this.renderer.info.render.triangles
+    this.lastCalls = this.renderer.info.render.calls
+    this.frames += 1
   }
 
   private liftPoints(pts: THREE.Points, dt: number, speed: number, maxRise: number): void {
@@ -431,10 +521,14 @@ export class World {
         uFogDensity: this.uniforms.fogDensity,
         uCaustic: { value: 0.32 },
         uNight: this.uniforms.night,
-        uSandMap: { value: this.textures.sand.map },
-        uSandNormal: { value: this.textures.sand.normalMap },
-        uRockMap: { value: this.textures.rock.map },
-        uRockNormal: { value: this.textures.rock.normalMap },
+        uSandMap: { value: this.cc0?.textures?.sand.map ?? this.textures.sand.map },
+        uSandNormal: { value: this.cc0?.textures?.sand.normalMap ?? this.textures.sand.normalMap },
+        uSandRough: { value: this.cc0?.textures?.sand.roughnessMap ?? this.textures.sand.roughnessMap },
+        uSandAo: { value: this.cc0?.textures?.sand.aoMap ?? this.textures.sand.roughnessMap },
+        uRockMap: { value: this.cc0?.textures?.rock.map ?? this.textures.rock.map },
+        uRockNormal: { value: this.cc0?.textures?.rock.normalMap ?? this.textures.rock.normalMap },
+        uRockRough: { value: this.cc0?.textures?.rock.roughnessMap ?? this.textures.rock.roughnessMap },
+        uRockAo: { value: this.cc0?.textures?.rock.aoMap ?? this.textures.rock.roughnessMap },
       },
       vertexShader: SEABED_VERT,
       fragmentShader: SEABED_FRAG,
@@ -520,8 +614,41 @@ export class World {
   private buildInterior(): void {
     this.interior.position.set(0, 400, 0)
     const props = this.assembleInteriorProps()
-    this.interior.add(createInterior(this.textures, props))
+    this.portalRT = new THREE.WebGLRenderTarget(768, 768, { samples: 0 })
+    this.portalRT.texture.colorSpace = THREE.SRGBColorSpace
+    this.interior.add(createInterior(this.textures, props, this.cc0?.textures?.deck ?? null, this.portalRT.texture))
     this.scene.add(this.interior)
+  }
+
+  renderPortal(): void {
+    if (!this.portalRT) return
+    const prevTarget = this.renderer.getRenderTarget()
+    const prevInterior = this.interior.visible
+    const prevPod = this.pod.visible
+    this.interior.visible = false
+    this.pod.visible = true
+    this.portalCam.aspect = 1
+    this.portalCam.updateProjectionMatrix()
+    this.portalCam.position.set(0.2, -0.28, 5.55)
+    this.portalCam.lookAt(9.5, 1.85, 18.5)
+    const fog = this.scene.fog as THREE.FogExp2
+    const prevFog = fog.color.clone()
+    const prevDensity = fog.density
+    const prevBg = (this.scene.background as THREE.Color).clone()
+    const prevWater = this.water.visible
+    this.water.visible = true
+    fog.color.set('#2aa8b8')
+    fog.density = 0.008
+    ;(this.scene.background as THREE.Color).copy(fog.color)
+    this.renderer.setRenderTarget(this.portalRT)
+    this.renderer.render(this.scene, this.portalCam)
+    this.water.visible = prevWater
+    fog.color.copy(prevFog)
+    fog.density = prevDensity
+    ;(this.scene.background as THREE.Color).copy(prevBg)
+    this.renderer.setRenderTarget(prevTarget)
+    this.interior.visible = prevInterior
+    this.pod.visible = prevPod
   }
 
   private assembleInteriorProps(): THREE.Group | null {
@@ -613,7 +740,162 @@ export class World {
     return mat
   }
 
+  private makeFallbackKelpMat(): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: this.uniforms.time,
+        uFogColor: this.uniforms.fogColor,
+        uFogDensity: this.uniforms.fogDensity,
+        uNight: this.uniforms.night,
+        uSunDir: this.uniforms.sunDir,
+        uColor: { value: new THREE.Color('#1f7a48') },
+        uGlow: { value: new THREE.Color('#8fdc62') },
+        uKelpMap: { value: this.textures.kelp.map },
+        uKelpAlpha: { value: this.textures.kelp.alphaMap },
+        uUseMap: { value: 0 },
+      },
+      vertexShader: KELP_VERT,
+      fragmentShader: KELP_FRAG,
+      side: THREE.DoubleSide,
+    })
+  }
+
+  private placeCc0(
+    id: Cc0ModelId,
+    x: number,
+    z: number,
+    scale: number,
+    yaw: number,
+    sink: number,
+    tint?: number,
+  ): THREE.Group | null {
+    const node = this.cc0?.clone(id) ?? null
+    if (!node) return null
+    node.scale.setScalar(scale)
+    node.rotation.y = yaw
+    const y = this.sampleHeight(x, z)
+    groundToTerrain(node, x, z, y, sink)
+    if (tint !== undefined) tintMaterials(node, tint, id.includes('rock') || id.includes('arch') ? 0.62 : 0.34)
+    const flora = /coral|kelp|seaweed/.test(id)
+    if (flora) {
+      node.traverse((child) => {
+        const mesh = child as THREE.Mesh
+        if (mesh.isMesh) mesh.castShadow = false
+      })
+    }
+    this.scene.add(node)
+    return node
+  }
+
+  private buildCc0Flora(): boolean {
+    if (!this.cc0) return false
+    const corals: Cc0ModelId[] = ['coral-brain-round', 'coral-branch', 'coral-fan-purple', 'coral-reef-cluster-light']
+    if (!corals.every((id) => this.cc0?.has(id))) return false
+    const coralTint = [0xffb08a, 0xff8f78, 0xd978c8, 0x7ec8c0, 0xf0c070, 0x88d0b0]
+    const heroCorals: [Cc0ModelId, number, number, number, number][] = [
+      ['coral-reef-cluster-light', 12, 16, 1.8, 0.4],
+      ['coral-brain-round', 6, 14, 2.2, 1.1],
+      ['coral-fan-purple', 15, 11, 2.0, 2.2],
+      ['coral-branch', 9, 19, 3.4, 0.7],
+      ['coral-reef-cluster-light', -6, 18, 1.6, 1.8],
+      ['coral-brain-round', 18, 8, 2.0, 0.2],
+    ]
+    for (const [id, x, z, scale, yaw] of heroCorals) {
+      this.placeCc0(id, x, z, scale, yaw, 0.16, 0xffb08a)
+    }
+    let placed = 0
+    for (let i = 0; i < 1400 && placed < 168; i++) {
+      const x = randRange(-70, 70)
+      const z = randRange(-70, 70)
+      const r = Math.hypot(x, z)
+      if (r < 7 || r > 72) continue
+      const y = this.sampleHeight(x, z)
+      if (biomeAt(x, z, y) !== 'shallows') continue
+      const id = corals[placed % corals.length]
+      const scale =
+        id === 'coral-branch' ? randRange(2.6, 4.6) : id === 'coral-reef-cluster-light' ? randRange(1.4, 2.4) : randRange(1.7, 3.0)
+      this.placeCc0(id, x, z, scale, randRange(0, Math.PI * 2), 0.16, coralTint[placed % coralTint.length])
+      placed++
+    }
+
+    const dummy = new THREE.Object3D()
+    if (this.cc0.has('seaweed')) {
+      let weed = 0
+      for (let i = 0; i < 900 && weed < 86; i++) {
+        const x = randRange(-66, 66)
+        const z = randRange(-66, 66)
+        if (Math.hypot(x, z) < 6 || Math.hypot(x, z) > 68) continue
+        const node = this.placeCc0('seaweed', x, z, randRange(1.35, 2.15), randRange(0, Math.PI * 2), 0.12, 0x1d6a38)
+        if (node) applySwimShader(node, this.uniforms.time, 'kelp')
+        weed++
+      }
+    }
+
+    const kelpIds: Cc0ModelId[] = ['kelp-forest-cluster-light', 'kelp-strand-tall', 'seaweed']
+    const heroKelp: [Cc0ModelId, number, number, number][] = [
+      ['kelp-forest-cluster-light', 108, 22, 3.2],
+      ['kelp-strand-tall', 112, 14, 3.8],
+      ['kelp-forest-cluster-light', 98, 26, 3.0],
+      ['seaweed', 104, 12, 2.8],
+      ['kelp-strand-tall', 116, 28, 4.0],
+      ['kelp-forest-cluster-light', 94, 8, 3.1],
+    ]
+    for (const [id, x, z, scale] of heroKelp) {
+      const kelp = this.placeCc0(id, x, z, scale * 1.25, randRange(0, Math.PI * 2), 0.14)
+      if (kelp) {
+        tintMaterials(kelp, 0x0d4a28, 0.46)
+        applySwimShader(kelp, this.uniforms.time, 'kelp')
+      }
+    }
+    let kelpPlaced = 0
+    const seedGeo = createSeedClusterGeometry()
+    const seedMat = new THREE.MeshStandardMaterial({
+      color: 0xffd56a,
+      emissive: 0xffb43a,
+      emissiveIntensity: 1.8,
+      roughness: 0.35,
+    })
+    const seeds = new THREE.InstancedMesh(seedGeo, seedMat, 280)
+    const groveCenters: [number, number][] = [
+      [110, 18],
+      [104, 28],
+      [118, 8],
+      [96, 12],
+      [-108, 24],
+      [40, 112],
+      [-36, -118],
+    ]
+    for (let i = 0; i < 2200 && kelpPlaced < 240; i++) {
+      const grove = groveCenters[kelpPlaced % groveCenters.length]
+      const clustered = kelpPlaced < 168
+      const x = clustered ? grove[0] + randRange(-16, 16) : randRange(-148, 148)
+      const z = clustered ? grove[1] + randRange(-16, 16) : randRange(-148, 148)
+      const r = Math.hypot(x, z)
+      if (r < 82 || r > 148) continue
+      const id = kelpIds[kelpPlaced % kelpIds.length]
+      const scale = id === 'kelp-forest-cluster-light' ? randRange(3.0, 4.4) : id === 'kelp-strand-tall' ? randRange(3.4, 5.2) : randRange(2.8, 4.2)
+      const kelp = this.placeCc0(id, x, z, scale, randRange(0, Math.PI * 2), 0.14)
+      if (kelp) {
+        tintMaterials(kelp, 0x0d4a28, 0.46)
+        applySwimShader(kelp, this.uniforms.time, 'kelp')
+        dummy.position.set(x, this.sampleHeight(x, z) + scale * 2.8, z)
+        dummy.scale.setScalar(1.15)
+        dummy.updateMatrix()
+        seeds.setMatrixAt(kelpPlaced, dummy.matrix)
+      }
+      kelpPlaced++
+    }
+    seeds.count = kelpPlaced
+    this.scene.add(seeds)
+    const seedLight = new THREE.PointLight(0xffc060, 1.4, 18)
+    seedLight.position.set(110, this.sampleHeight(110, 0) + 10, 0)
+    this.scene.add(seedLight)
+    this.scene.userData.kelpMat = this.makeFallbackKelpMat()
+    return placed > 20 && kelpPlaced > 20
+  }
+
   private buildFlora(): void {
+    if (this.buildCc0Flora()) return
     const dummy = new THREE.Object3D()
     const brains = new THREE.InstancedMesh(createBrainCoralGeometry(), this.coralMat(0xff8a72), 220)
     const plates = new THREE.InstancedMesh(createPlateCoralGeometry(), this.coralMat(0xf0c070, 0xffaa55, 0.12), 80)
@@ -1016,21 +1298,42 @@ export class World {
       const y = terrainHeight(x, z)
       const sculpted = this.assets?.clone('thermal_vent') ?? null
       if (sculpted) {
-        sculpted.position.set(x, y, z)
-        sculpted.scale.setScalar(randRange(0.92, 1.18))
+        sculpted.scale.setScalar(randRange(1.05, 1.28))
         sculpted.rotation.y = randRange(0, Math.PI * 2)
+        sculpted.position.set(x, y, z)
+        sculpted.traverse((node) => {
+          const mesh = node as THREE.Mesh
+          if (!mesh.isMesh) return
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          for (const mat of mats) {
+            const std = mat as THREE.MeshStandardMaterial
+            if (!std?.isMeshStandardMaterial) continue
+            const rockLike = /rock|crust/i.test(std.name)
+            if (rockLike) {
+              std.emissive.setHex(0x000000)
+              std.emissiveIntensity = 0
+            } else {
+              std.emissiveIntensity = Math.min(std.emissiveIntensity ?? 1, 1.35)
+            }
+            std.toneMapped = true
+          }
+        })
+        sculpted.updateMatrixWorld(true)
+        const box = new THREE.Box3().setFromObject(sculpted)
+        sculpted.position.y += y - box.min.y - 0.35
         this.scene.add(sculpted)
       } else {
         const chimney = new THREE.Mesh(ventGeo, ventMat)
         chimney.position.set(x, y, z)
         chimney.scale.setScalar(randRange(0.9, 1.25))
         this.scene.add(chimney)
+        const magma = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), magmaMat)
+        magma.position.set(x, y + 5.4, z)
+        this.scene.add(magma)
       }
-      const magma = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), magmaMat)
-      magma.position.set(x, y + 5.4, z)
-      const light = new THREE.PointLight(0xff7a33, 8.5, 48)
-      light.position.set(x, y + 5.6, z)
-      this.scene.add(magma, light)
+      const light = new THREE.PointLight(0xff7a33, sculpted ? 2.2 : 8.5, 28)
+      light.position.set(x, y + 4.2, z)
+      this.scene.add(light)
 
       const count = Math.round(48 * this.quality.particleScale)
       const pts = this.makePoints(count, this.textures.glow, 0xffb066, 0.9, (i, pos, sizes, phases) => {
@@ -1062,21 +1365,44 @@ export class World {
 
   private buildTrenchProps(): void {
     const dummy = new THREE.Object3D()
-    const pillars = new THREE.InstancedMesh(createPillarGeometry(), this.rockMat(), 56)
-    let pi = 0
-    for (let i = 0; i < 160 && pi < 56; i++) {
-      const x = randRange(-200, 200)
-      const z = randRange(-200, 200)
-      if (Math.hypot(x, z) < 150) continue
-      const y = terrainHeight(x, z)
-      dummy.position.set(x, y + 8, z)
-      dummy.rotation.set(randRange(-0.08, 0.08), randRange(0, 6), randRange(-0.08, 0.08))
-      dummy.scale.set(randRange(0.85, 1.7), randRange(1.0, 2.1), randRange(0.85, 1.7))
-      dummy.updateMatrix()
-      pillars.setMatrixAt(pi++, dummy.matrix)
+    if (this.cc0?.has('underwater-rock-pillar-light')) {
+      let pi = 0
+      const heroPillars: [number, number, number, number][] = [
+        [176, 2, 4.8, 0.4],
+        [158, -8, 4.2, 1.2],
+        [186, 28, 5.1, 2.1],
+        [-172, 22, 4.6, 0.8],
+      ]
+      for (const [x, z, scale, yaw] of heroPillars) {
+        this.placeCc0('underwater-rock-pillar-light', x, z, scale, yaw, 0.26, 0x242220)
+        pi++
+      }
+      for (let i = 0; i < 160 && pi < 28; i++) {
+        const x = randRange(-200, 200)
+        const z = randRange(-200, 200)
+        if (Math.hypot(x, z) < 150) continue
+        if (Math.hypot(x - 168, z - 12) < 26) continue
+        const scale = randRange(3.4, 6.2)
+        this.placeCc0('underwater-rock-pillar-light', x, z, scale, randRange(0, Math.PI * 2), 0.26, 0x242220)
+        pi++
+      }
+    } else {
+      const pillars = new THREE.InstancedMesh(createPillarGeometry(), this.rockMat(), 56)
+      let pi = 0
+      for (let i = 0; i < 160 && pi < 56; i++) {
+        const x = randRange(-200, 200)
+        const z = randRange(-200, 200)
+        if (Math.hypot(x, z) < 150) continue
+        const y = this.sampleHeight(x, z)
+        dummy.position.set(x, y + 6.2, z)
+        dummy.rotation.set(randRange(-0.08, 0.08), randRange(0, 6), randRange(-0.08, 0.08))
+        dummy.scale.set(randRange(0.85, 1.7), randRange(1.0, 2.1), randRange(0.85, 1.7))
+        dummy.updateMatrix()
+        pillars.setMatrixAt(pi++, dummy.matrix)
+      }
+      pillars.count = pi
+      this.scene.add(pillars)
     }
-    pillars.count = pi
-    this.scene.add(pillars)
 
     const worms = new THREE.InstancedMesh(
       createTubeWormGeometry(),
@@ -1137,6 +1463,83 @@ export class World {
     }
   }
 
+  private buildLandmarks(): void {
+    const sites: { id: Cc0ModelId; x: number; z: number; scale: number; yaw: number; sink: number }[] = [
+      { id: 'sea-rock-arch-light', x: 18, z: 22, scale: 2.6, yaw: 0.7, sink: 0.2 },
+      { id: 'sea-rock-arch-light', x: -28, z: 16, scale: 2.2, yaw: 2.1, sink: 0.22 },
+      { id: 'sea-rock-arch-light', x: 31, z: -18, scale: 2.15, yaw: 1.15, sink: 0.22 },
+      { id: 'shipwreck-light', x: 36, z: -24, scale: 1.18, yaw: 0.55, sink: 0.32 },
+      { id: 'sunken-ship-bow-light', x: -34, z: -30, scale: 1.35, yaw: -0.8, sink: 0.26 },
+      { id: 'underwater-rock-pillar-light', x: 52, z: 8, scale: 3.8, yaw: 0.4, sink: 0.24 },
+      { id: 'shipwreck-light', x: 118, z: -42, scale: 0.8, yaw: 1.4, sink: 0.28 },
+    ]
+    for (const site of sites) {
+      const tint = site.id.includes('ship') ? 0x5a3c28 : site.id.includes('rock') || site.id.includes('arch') ? 0x2a2824 : undefined
+      const node = this.placeCc0(site.id, site.x, site.z, site.scale, site.yaw, site.sink, tint)
+      if (!node) continue
+      this.landmarks.push({ id: site.id, x: site.x, y: node.position.y, z: site.z })
+      if (site.id.includes('ship') || site.id.includes('arch')) {
+        this.placeCc0('coral-fan-purple', site.x + 2.4, site.z + 1.6, 1.7, 0.4, 0.18, 0xd978c8)
+        this.placeCc0('coral-brain-round', site.x - 2.1, site.z - 1.2, 2.0, 1.2, 0.18, 0xffb08a)
+      }
+    }
+  }
+
+  private buildFauna(): void {
+    const specs: { id: Cc0ModelId; kind: 'shark' | 'manta' | 'whale' | 'orca' | 'octopus'; home: [number, number]; scale: number; yOff: number; radius: number; speed: number; shader: 'shark' | 'manta' | 'whale' | 'octopus' | 'orca' }[] = [
+      { id: 'great-white-shark', kind: 'shark', home: [78, 18], scale: 1.15, yOff: 5.5, radius: 22, speed: 0.28, shader: 'shark' },
+      { id: 'great-white-shark', kind: 'shark', home: [-70, 64], scale: 1.05, yOff: 6.2, radius: 18, speed: 0.24, shader: 'shark' },
+      { id: 'giant-manta-ray', kind: 'manta', home: [22, -36], scale: 1.45, yOff: 7.5, radius: 16, speed: 0.16, shader: 'manta' },
+      { id: 'giant-manta-ray', kind: 'manta', home: [-18, 40], scale: 1.25, yOff: 6.8, radius: 14, speed: 0.14, shader: 'manta' },
+      { id: 'humpback-whale', kind: 'whale', home: [40, 150], scale: 1.15, yOff: 16, radius: 36, speed: 0.07, shader: 'whale' },
+      { id: 'orca-light', kind: 'orca', home: [-90, -110], scale: 1.05, yOff: 10, radius: 26, speed: 0.18, shader: 'orca' },
+      { id: 'common-octopus', kind: 'octopus', home: [164, 16], scale: 4.6, yOff: 0.4, radius: 0.2, speed: 0.02, shader: 'octopus' },
+      { id: 'common-octopus', kind: 'octopus', home: [-160, 36], scale: 3.1, yOff: 0.35, radius: 0.2, speed: 0.02, shader: 'octopus' },
+    ]
+    for (const spec of specs) {
+      const mesh = this.cc0?.clone(spec.id)
+      if (!mesh) continue
+      mesh.scale.setScalar(spec.scale)
+      applySwimShader(mesh, this.uniforms.time, spec.shader)
+      const x = spec.home[0]
+      const z = spec.home[1]
+      const y = this.sampleHeight(x, z) + spec.yOff
+      mesh.position.set(x, y, z)
+      if (spec.kind === 'octopus') groundToTerrain(mesh, x, z, this.sampleHeight(x, z), 0.04)
+      this.scene.add(mesh)
+      this.fauna.push({
+        mesh,
+        kind: spec.kind,
+        home: new THREE.Vector3(x, y, z),
+        angle: Math.random() * Math.PI * 2,
+        speed: spec.speed,
+        radius: spec.radius,
+        yOff: spec.yOff,
+      })
+    }
+  }
+
+  private animateFauna(time: number): void {
+    if (this.shotFreeze) return
+    for (const f of this.fauna) {
+      if (f.kind === 'octopus') {
+        f.mesh.position.y = this.sampleHeight(f.mesh.position.x, f.mesh.position.z) + f.yOff + Math.sin(time * 1.7) * 0.04
+        continue
+      }
+      f.angle += f.speed * 0.016
+      const x = f.home.x + Math.cos(f.angle) * f.radius
+      const z = f.home.z + Math.sin(f.angle) * f.radius
+      const y = this.sampleHeight(x, z) + f.yOff + Math.sin(time * (f.kind === 'whale' ? 0.6 : 1.1) + f.angle) * (f.kind === 'manta' ? 0.45 : 0.25)
+      const next = new THREE.Vector3(
+        f.home.x + Math.cos(f.angle + 0.08) * f.radius,
+        y,
+        f.home.z + Math.sin(f.angle + 0.08) * f.radius,
+      )
+      f.mesh.position.lerp(new THREE.Vector3(x, y, z), 0.08)
+      faceMinusZ(f.mesh, next)
+    }
+  }
+
   private makeFishMaterial(color: number, emissive: number, intensity: number): THREE.MeshStandardMaterial {
     const mat = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: intensity, roughness: 0.38, metalness: 0.08 })
     mat.onBeforeCompile = (shader) => {
@@ -1154,20 +1557,77 @@ export class World {
     return mat
   }
 
+  private applyInstancedFishSwim(mat: THREE.Material): void {
+    const std = mat as THREE.MeshStandardMaterial
+    if (!std?.isMeshStandardMaterial) return
+    std.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.uniforms.time
+      shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         float tail = smoothstep(-0.02, 0.32, transformed.z);
+         transformed.x += sin(uTime * 8.0 + transformed.z * 7.0) * 0.08 * tail;
+         transformed.y += sin(uTime * 8.0 + transformed.z * 6.0) * 0.015 * tail;`,
+      )
+    }
+    std.customProgramCacheKey = () => 'cc0-fish-school'
+    std.needsUpdate = true
+  }
+
+  private extractBodyMesh(root: THREE.Object3D, hint: string): { geometry: THREE.BufferGeometry; material: THREE.Material } | null {
+    root.updateMatrixWorld(true)
+    let found: { geometry: THREE.BufferGeometry; material: THREE.Material } | null = null
+    root.traverse((node) => {
+      const mesh = node as THREE.Mesh
+      if (found || !mesh.isMesh) return
+      const label = `${mesh.name} ${(Array.isArray(mesh.material) ? mesh.material[0] : mesh.material)?.name ?? ''}`
+      if (!label.toLowerCase().includes(hint)) return
+      const geo = mesh.geometry.clone()
+      geo.applyMatrix4(mesh.matrixWorld)
+      const mat = Array.isArray(mesh.material) ? mesh.material[0].clone() : mesh.material.clone()
+      found = { geometry: geo, material: mat }
+    })
+    return found
+  }
+
+  private schoolMaterialFrom(id: Cc0ModelId, fallback: THREE.Material): THREE.Material {
+    const clone = this.cc0?.clone(id)
+    if (!clone) return fallback
+    let found: THREE.Material | null = null
+    clone.traverse((node) => {
+      const mesh = node as THREE.Mesh
+      if (!found && mesh.isMesh) {
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+        found = mat.clone()
+      }
+    })
+    return found ?? fallback
+  }
+
   private buildFishSchools(): void {
-    const glowGeo = createFishGeometry('glow')
-    const saltGeo = createFishGeometry('salt')
-    this.glowFish = new THREE.InstancedMesh(glowGeo, this.makeFishMaterial(0x2ad4ff, 0x0a6a88, 0.22), 64)
-    this.saltFish = new THREE.InstancedMesh(saltGeo, this.makeFishMaterial(0xff9a2e, 0x662200, 0.08), 40)
+    const barra = this.cc0?.clone('barramundi-fish')
+    const gold = this.cc0?.clone('goldfish-set-three-fish')
+    const glowGeo = (barra && extractSchoolGeometry(barra)) || createFishGeometry('glow')
+    const goldBody = gold ? this.extractBodyMesh(gold, 'orange') : null
+    const saltGeo = goldBody?.geometry || createFishGeometry('salt')
+    if (barra) glowGeo.scale(1.85, 1.85, 1.85)
+    if (goldBody) saltGeo.scale(8.6, 8.6, 8.6)
+    const glowMat = this.schoolMaterialFrom('barramundi-fish', this.makeFishMaterial(0x2ad4ff, 0x0a6a88, 0.22))
+    const saltMat = (goldBody?.material as THREE.MeshStandardMaterial | undefined) ?? this.makeFishMaterial(0xff9a2e, 0x662200, 0.08)
+    this.applyInstancedFishSwim(glowMat)
+    this.applyInstancedFishSwim(saltMat)
+    this.glowFish = new THREE.InstancedMesh(glowGeo, glowMat, 64)
+    this.saltFish = new THREE.InstancedMesh(saltGeo, saltMat, 40)
     for (let i = 0; i < 64; i++) {
       const a = Math.random() * Math.PI * 2
       const r = 12 + Math.random() * 40
       this.glowFishState.push({
         x: Math.cos(a) * r,
-        y: terrainHeight(Math.cos(a) * r, Math.sin(a) * r) + 2.2,
+        y: terrainHeight(Math.cos(a) * r, Math.sin(a) * r) + 3.1,
         z: Math.sin(a) * r,
         a,
-        s: randRange(1.6, 2.3),
+        s: randRange(0.85, 1.2),
       })
     }
     for (let i = 0; i < 40; i++) {
@@ -1175,13 +1635,30 @@ export class World {
       const r = 16 + Math.random() * 36
       this.saltFishState.push({
         x: Math.cos(a) * r,
-        y: terrainHeight(Math.cos(a) * r, Math.sin(a) * r) + 1.8,
+        y: terrainHeight(Math.cos(a) * r, Math.sin(a) * r) + 2.8,
         z: Math.sin(a) * r,
         a,
-        s: randRange(1.5, 2.15),
+        s: randRange(0.8, 1.15),
       })
     }
     this.scene.add(this.glowFish, this.saltFish)
+    const schoolIds: Cc0ModelId[] = ['koi-set-three-fish', 'goldfish-set-three-fish']
+    for (const id of schoolIds) {
+      if (!this.cc0?.has(id)) continue
+      for (let i = 0; i < 12; i++) {
+        const school = this.cc0.clone(id)
+        if (!school) break
+        const a = (i / 12) * Math.PI * 2 + (id.startsWith('gold') ? 0.4 : 0)
+        const r = 12 + (i % 5) * 5
+        const x = Math.cos(a) * r
+        const z = Math.sin(a) * r
+        school.scale.setScalar(id.startsWith('gold') ? 8.2 : 2.6)
+        school.position.set(x, this.sampleHeight(x, z) + 3.4, z)
+        applySwimShader(school, this.uniforms.time, 'fishX')
+        this.scene.add(school)
+        this.koiSchools.push(school)
+      }
+    }
   }
 
   private animateSchool(
@@ -1206,10 +1683,10 @@ export class World {
         f.x *= 0.98
         f.z *= 0.98
       }
-      const floor = this.sampleHeight(f.x, f.z) + 1.2
-      f.y = THREE.MathUtils.lerp(f.y, floor + 1.4 + Math.sin(time * 1.4 + i) * 0.4, 0.04)
+      const floor = this.sampleHeight(f.x, f.z) + 1.6
+      f.y = THREE.MathUtils.lerp(f.y, floor + 1.8 + Math.sin(time * 1.4 + i) * 0.35, 0.04)
       this.fishDummy.position.set(f.x, f.y, f.z)
-      this.fishDummy.rotation.set(0, -f.a, Math.sin(time * 6 + i) * 0.15)
+      this.fishDummy.rotation.set(0, Math.atan2(-Math.cos(f.a), -Math.sin(f.a * 0.9)), Math.sin(time * 6 + i) * 0.12)
       this.fishDummy.scale.setScalar(f.s)
       this.fishDummy.updateMatrix()
       mesh.setMatrixAt(i, this.fishDummy.matrix)

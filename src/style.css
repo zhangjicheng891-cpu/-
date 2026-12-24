@@ -32,6 +32,14 @@ html, body {
 
 .hidden { display: none !important; }
 
+.credits-line {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.credits-line a { color: var(--cyan); }
+
 .overlay {
   position: fixed;
   inset: 0;

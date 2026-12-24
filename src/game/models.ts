@@ -616,7 +616,12 @@ export function createLifepod(tex: TextureLibrary): THREE.Group {
   return g
 }
 
-export function createInterior(tex: TextureLibrary, props?: THREE.Object3D | null): THREE.Group {
+export function createInterior(
+  tex: TextureLibrary,
+  props?: THREE.Object3D | null,
+  deck?: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture; aoMap?: THREE.Texture } | null,
+  portalMap?: THREE.Texture | null,
+): THREE.Group {
   const g = new THREE.Group()
   const panel = new THREE.MeshStandardMaterial({
     color: 0x1c242a,
@@ -639,22 +644,43 @@ export function createInterior(tex: TextureLibrary, props?: THREE.Object3D | nul
     }),
   )
   cap.position.y = 1.55
-  const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(3.65, 32),
-    new THREE.MeshStandardMaterial({
-      color: 0x141a1e,
-      roughness: 0.78,
-      metalness: 0.32,
-      normalMap: tex.rock.normalMap,
-      envMapIntensity: 0.2,
-    }),
-  )
+  const floorMat = deck
+    ? new THREE.MeshStandardMaterial({
+        color: 0x6d767c,
+        map: deck.map,
+        normalMap: deck.normalMap,
+        roughnessMap: deck.roughnessMap,
+        aoMap: deck.aoMap ?? null,
+        metalness: 0.58,
+        roughness: 0.46,
+        envMapIntensity: 0.85,
+      })
+    : new THREE.MeshStandardMaterial({
+        color: 0x141a1e,
+        roughness: 0.78,
+        metalness: 0.32,
+        normalMap: tex.rock.normalMap,
+        envMapIntensity: 0.2,
+      })
+  if (deck) {
+    deck.map.repeat.set(6, 6)
+    deck.normalMap.repeat.set(6, 6)
+    deck.roughnessMap.repeat.set(6, 6)
+    deck.aoMap?.repeat.set(6, 6)
+    floorMat.normalScale = new THREE.Vector2(0.85, 0.85)
+  }
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(3.65, 48), floorMat)
   floor.rotation.x = -Math.PI / 2
   floor.position.y = -1.55
+  floor.receiveShadow = true
+  if (deck?.aoMap) {
+    floor.geometry.setAttribute('uv2', floor.geometry.getAttribute('uv'))
+  }
 
   const ribMat = new THREE.MeshStandardMaterial({ color: 0x3a4650, metalness: 0.62, roughness: 0.38 })
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2
+    if (Math.abs(Math.sin(a) - 1) < 0.2) continue
     const rib = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.25, 0.2), ribMat)
     rib.position.set(Math.cos(a) * 3.42, 0.05, Math.sin(a) * 3.42)
     rib.lookAt(0, 0.05, 0)
@@ -679,22 +705,42 @@ export function createInterior(tex: TextureLibrary, props?: THREE.Object3D | nul
   g.add(led)
 
   const portFrame = new THREE.Mesh(
-    new THREE.TorusGeometry(0.78, 0.07, 8, 24),
-    new THREE.MeshStandardMaterial({ color: 0x3a4650, metalness: 0.7, roughness: 0.32 }),
+    new THREE.TorusGeometry(0.92, 0.08, 10, 32),
+    new THREE.MeshStandardMaterial({ color: 0x3a4650, metalness: 0.78, roughness: 0.28 }),
   )
-  portFrame.position.set(0, 0.35, 3.52)
+  portFrame.position.set(0, 0.42, 3.48)
+  const portal = new THREE.Mesh(
+    new THREE.CircleGeometry(0.86, 32),
+    portalMap
+      ? new THREE.MeshBasicMaterial({ map: portalMap, toneMapped: true })
+      : new THREE.MeshBasicMaterial({ color: 0x1a6a88 }),
+  )
+  portal.position.set(0, 0.42, 3.46)
+  portal.rotation.y = Math.PI
+  portal.name = 'viewportPortal'
   const viewport = new THREE.Mesh(
-    new THREE.CircleGeometry(0.72, 24),
+    new THREE.SphereGeometry(0.9, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.42),
     new THREE.MeshStandardMaterial({
-      color: 0x0a3040,
-      emissive: 0x1a88a0,
-      emissiveIntensity: 0.7,
-      metalness: 0.75,
-      roughness: 0.08,
+      color: 0x9fd4e8,
+      metalness: 0.12,
+      roughness: 0.04,
+      transparent: true,
+      opacity: 0.22,
+      emissive: 0x123848,
+      emissiveIntensity: 0.18,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     }),
   )
-  viewport.position.set(0, 0.35, 3.5)
-  viewport.rotation.y = Math.PI
+  viewport.rotation.x = Math.PI / 2
+  viewport.position.set(0, 0.42, 3.42)
+  viewport.name = 'viewportGlass'
+  const gasket = new THREE.Mesh(
+    new THREE.TorusGeometry(0.98, 0.045, 8, 28),
+    new THREE.MeshStandardMaterial({ color: 0x1a242c, metalness: 0.55, roughness: 0.4 }),
+  )
+  gasket.position.set(0, 0.42, 3.5)
+  g.add(gasket)
 
   const hatchRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.55, 0.05, 8, 20),
@@ -715,7 +761,7 @@ export function createInterior(tex: TextureLibrary, props?: THREE.Object3D | nul
   const panelCool = new THREE.PointLight(0x4ec8e0, 1.05, 6)
   panelCool.position.set(-1.8, -0.1, 0.2)
 
-  g.add(room, cap, floor, portFrame, viewport, warm, cool, lamp, panelWarm, panelCool)
+  g.add(room, cap, floor, portFrame, portal, viewport, warm, cool, lamp, panelWarm, panelCool)
 
   if (props) {
     props.position.set(0, -1.55, 0)

@@ -83,12 +83,11 @@ void main() {
   float stars = step(0.996, fract(sin(dot(vDir.xz, vec2(12.9898, 78.233))) * 43758.5453));
   col += vec3(stars) * uNight * step(0.05, vDir.y);
   col *= mix(1.0, 0.18, uNight);
-  float horizonFade = smoothstep(-0.08, 0.18, vDir.y);
-  vec3 under = mix(uFogColor * 0.72, uFogColor * 1.15, clamp(vDir.y, 0.0, 1.0));
+  vec3 under = mix(uFogColor, uFogColor * 1.04, clamp(vDir.y * 0.45 + 0.04, 0.0, 1.0));
+  float lookUp = smoothstep(0.28, 0.82, vDir.y);
+  float horizonBand = 1.0 - smoothstep(0.0, 0.42, abs(vDir.y));
   col = mix(col, under, uUnderwater);
-  float underHorizon = 1.0 - smoothstep(-0.02, 0.16, vDir.y);
-  col = mix(col, uFogColor, uUnderwater * underHorizon);
-  col = mix(uFogColor, col, mix(1.0, horizonFade, uUnderwater * 0.35));
+  col = mix(col, uFogColor, uUnderwater * max(1.0 - lookUp, horizonBand));
   gl_FragColor = vec4(col, 1.0);
 }
 `
@@ -168,7 +167,7 @@ void main() {
     alpha = mix(0.78, 0.96, fres);
   } else {
     float lookUp = clamp(viewDir.y, 0.0, 1.0);
-    float snell = smoothstep(0.64, 0.84, lookUp);
+    float snell = smoothstep(0.58, 0.86, lookUp);
     vec3 sunDir = normalize(uSunDir);
     float sunDisc = pow(max(dot(viewDir, sunDir), 0.0), 380.0);
     float sunGlow = pow(max(dot(viewDir, sunDir), 0.0), 12.0);
@@ -181,17 +180,17 @@ void main() {
     col = mix(uFogColor, skyWin, snell);
     float spec = pow(max(dot(reflect(-sunDir, N), V), 0.0), 64.0);
     col += vec3(0.9, 0.97, 1.0) * spec * 0.35 * snell;
-    alpha = mix(0.18, 0.78, snell);
-    alpha = mix(alpha, 1.0, fog * 0.35);
+    alpha = mix(0.0, 0.82, snell);
   }
 
   col *= mix(1.0, 0.26, uNight);
-  float horizon = 1.0 - smoothstep(0.0, 0.34, abs(viewDir.y));
-  float distFade = 1.0 - exp(-uFogDensity * dist * 1.35);
-  col = mix(col, uFogColor, clamp(distFade + horizon, 0.0, 1.0));
+  float horizon = 1.0 - smoothstep(0.0, 0.62, abs(viewDir.y));
+  float distFade = 1.0 - exp(-uFogDensity * dist * 1.85);
+  col = mix(col, uFogColor, clamp(distFade + horizon * 1.0, 0.0, 1.0));
   if (underwater) {
-    alpha *= 1.0 - horizon;
-    col = mix(col, uFogColor, horizon);
+    float lookUp = smoothstep(0.22, 0.7, viewDir.y);
+    alpha *= lookUp * (1.0 - horizon) * (1.0 - smoothstep(0.08, 0.7, distFade));
+    col = mix(col, uFogColor, clamp(horizon + distFade * 0.8, 0.0, 1.0));
   }
   alpha = mix(alpha, underwater ? 0.0 : 1.0, clamp(distFade, 0.0, 1.0));
   gl_FragColor = vec4(col, alpha);
@@ -222,8 +221,12 @@ uniform float uCaustic;
 uniform float uNight;
 uniform sampler2D uSandMap;
 uniform sampler2D uSandNormal;
+uniform sampler2D uSandRough;
+uniform sampler2D uSandAo;
 uniform sampler2D uRockMap;
 uniform sampler2D uRockNormal;
+uniform sampler2D uRockRough;
+uniform sampler2D uRockAo;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vColor;
@@ -239,42 +242,63 @@ vec3 unpackNormal(sampler2D map, vec2 uv) {
 void main() {
   vec3 N = normalize(vNormalW);
   float slope = clamp(N.y, 0.0, 1.0);
-  vec2 uvSand = vWorld.xz * 0.042;
-  vec3 blend = pow(abs(N), vec3(3.2));
+  vec2 uvSand = vWorld.xz * 0.28;
+  vec2 uvSandB = vWorld.xz * 0.073 + vec2(0.31, 0.17);
+  vec3 blend = pow(abs(N), vec3(4.4));
   blend /= max(blend.x + blend.y + blend.z, 0.0001);
-  vec2 uvRockX = vWorld.zy * 0.055;
-  vec2 uvRockY = vWorld.xz * 0.055;
-  vec2 uvRockZ = vWorld.xy * 0.055;
+  vec2 uvRockX = vWorld.zy * 0.092;
+  vec2 uvRockY = vWorld.xz * 0.092;
+  vec2 uvRockZ = vWorld.xy * 0.092;
   vec3 sand = texture2D(uSandMap, uvSand).rgb;
-  vec3 sandB = texture2D(uSandMap, uvSand * 2.35 + vec2(0.17, 0.09)).rgb;
-  sand = mix(sand, sandB, 0.28);
+  vec3 sandB = texture2D(uSandMap, uvSandB).rgb;
+  float sandBreak = 0.5 + 0.5 * sin(vWorld.x * 0.037 + vWorld.z * 0.029);
+  sand = mix(sand, sandB, 0.34 + sandBreak * 0.18);
+  sand = (sand - 0.5) * 1.22 + 0.50;
+  sand *= vec3(1.12, 1.00, 0.78);
   vec3 rock = texture2D(uRockMap, uvRockX).rgb * blend.x
     + texture2D(uRockMap, uvRockY).rgb * blend.y
     + texture2D(uRockMap, uvRockZ).rgb * blend.z;
-  float moss = smoothstep(0.18, 0.55, 1.0 - slope) * 0.35;
-  rock = mix(rock, rock * vec3(0.72, 0.86, 0.7), moss);
-  vec3 albedo = mix(rock, sand, smoothstep(0.28, 0.82, slope));
-  float crevice = pow(1.0 - slope, 1.6) * 0.28;
-  albedo *= vColor * 1.12 * (1.0 - crevice);
+  float moss = smoothstep(0.18, 0.55, 1.0 - slope) * 0.22;
+  rock = mix(rock, rock * vec3(0.78, 0.88, 0.74), moss);
+  float sandMask = smoothstep(0.58, 0.92, slope);
+  vec3 albedo = mix(rock, sand, sandMask);
+  float crevice = pow(1.0 - slope, 1.8) * 0.22;
+  albedo *= mix(vec3(1.0), vColor, 0.28) * 1.08 * (1.0 - crevice);
 
   vec3 nSand = unpackNormal(uSandNormal, uvSand);
+  vec3 nSandB = unpackNormal(uSandNormal, uvSandB);
+  nSand = normalize(mix(nSand, nSandB, 0.35));
   vec3 nRock = unpackNormal(uRockNormal, uvRockX) * blend.x
     + unpackNormal(uRockNormal, uvRockY) * blend.y
     + unpackNormal(uRockNormal, uvRockZ) * blend.z;
-  vec3 nMap = mix(nRock, nSand, slope);
-  N = normalize(N + vec3(nMap.x, nMap.z * 0.28, nMap.y) * 0.42);
+  vec3 nMap = mix(nRock, nSand, sandMask);
+  N = normalize(N + vec3(nMap.x, nMap.z * 0.22, nMap.y) * mix(0.72, 0.48, sandMask));
+  float ao = mix(
+    texture2D(uRockAo, uvRockX).r * blend.x + texture2D(uRockAo, uvRockY).r * blend.y + texture2D(uRockAo, uvRockZ).r * blend.z,
+    texture2D(uSandAo, uvSand).r,
+    sandMask
+  );
+  float rough = mix(
+    texture2D(uRockRough, uvRockX).r * blend.x + texture2D(uRockRough, uvRockY).r * blend.y + texture2D(uRockRough, uvRockZ).r * blend.z,
+    texture2D(uSandRough, uvSand).r,
+    sandMask
+  );
+  albedo *= mix(0.72, 1.0, ao);
 
   vec3 L = normalize(uSunDir);
   float ndl = max(dot(N, L), 0.0);
   float depth = max(0.0, -vWorld.y);
   float atten = exp(-depth * 0.012);
   float hemi = 0.38 + 0.62 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 col = albedo * (0.22 + ndl * 0.78 * atten) * hemi;
+  vec3 col = albedo * (0.22 + ndl * 0.78 * atten) * hemi * mix(0.86, 1.04, 1.0 - rough);
   col = applyCaustics(col, vWorld, N, uTime, L.y, uCaustic);
   col *= mix(1.0, 0.38, uNight);
 
   float dist = length(vWorld - cameraPosition);
-  float fog = 1.0 - exp(-uFogDensity * dist);
+  float fog = 1.0 - exp(-uFogDensity * dist * 1.85);
+  fog = max(fog, smoothstep(34.0, 92.0, dist));
+  float horizon = 1.0 - smoothstep(0.0, 0.48, abs(normalize(vWorld - cameraPosition).y));
+  fog = max(fog, horizon * smoothstep(6.0, 28.0, dist));
   col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
 }
