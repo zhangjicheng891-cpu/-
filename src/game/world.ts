@@ -11,6 +11,8 @@ import {
 import {
   KELP_FRAG,
   KELP_VERT,
+  PARTICLE_FRAG,
+  PARTICLE_VERT,
   SEABED_FRAG,
   SEABED_VERT,
   SHAFT_FRAG,
@@ -20,6 +22,30 @@ import {
   WATER_FRAG,
   WATER_VERT,
 } from './shaders.ts'
+import { createTextureLibrary, applyPbr, type TextureLibrary } from './textures.ts'
+import {
+  createAnemoneGeometry,
+  createArchGeometry,
+  createBrainCoralGeometry,
+  createFishGeometry,
+  createJellyGeometry,
+  createKelpLeafGeometry,
+  createKelpStalkGeometry,
+  createPillarGeometry,
+  createPlateCoralGeometry,
+  createRockGeometry,
+  createSeaFanGeometry,
+  createSeedClusterGeometry,
+  createStaghornGeometry,
+  createTubeWormGeometry,
+  createVentGeometry,
+  createInterior,
+  createLifepod,
+  createWreck,
+} from './models.ts'
+import { loadQuality, settingsFor, type QualitySettings, type QualityTier } from './quality.ts'
+import { PostPipeline } from './post.ts'
+import { Viewmodel } from './viewmodel.ts'
 
 export interface WorldUniforms {
   time: { value: number }
@@ -27,6 +53,7 @@ export interface WorldUniforms {
   fogColor: { value: THREE.Color }
   fogDensity: { value: number }
   sunDir: { value: THREE.Vector3 }
+  underwater: { value: number }
 }
 
 export class World {
@@ -34,53 +61,83 @@ export class World {
   readonly camera: THREE.PerspectiveCamera
   readonly renderer: THREE.WebGLRenderer
   readonly height: HeightField
-  readonly sun = new THREE.DirectionalLight(0xfff1d0, 1.15)
-  readonly hemi = new THREE.HemisphereLight(0x9fe7ff, 0x143028, 0.7)
-  readonly ambient = new THREE.AmbientLight(0x7eb8c8, 0.38)
+  readonly sun = new THREE.DirectionalLight(0xfff1d0, 1.35)
+  readonly hemi = new THREE.HemisphereLight(0xb8f0ff, 0x1a4034, 0.85)
+  readonly ambient = new THREE.AmbientLight(0x8ec8d4, 0.32)
   readonly fill = new THREE.PointLight(0xb8f0ff, 1.4, 36)
+  readonly rim = new THREE.DirectionalLight(0x66d0e8, 0.35)
   readonly headlamp = new THREE.SpotLight(0xe8fbff, 0, 42, 0.55, 0.4, 1.1)
   readonly uniforms: WorldUniforms
   readonly kelpMat: THREE.ShaderMaterial
   readonly pod = new THREE.Group()
   readonly interior = new THREE.Group()
   readonly wrecks: THREE.Group[] = []
+  readonly viewmodel: Viewmodel
+  readonly textures: TextureLibrary
   timeOfDay = 0.28
-  private bubbles: THREE.Points
-  private bubbleVel: Float32Array
-  private shafts: THREE.Mesh[] = []
-  private vents: THREE.Points[] = []
-  private fishDummy = new THREE.Object3D()
+  quality: QualitySettings
   glowFish!: THREE.InstancedMesh
   saltFish!: THREE.InstancedMesh
   glowFishState: { x: number; y: number; z: number; a: number; s: number }[] = []
   saltFishState: { x: number; y: number; z: number; a: number; s: number }[] = []
 
+  private bubbles: THREE.Points
+  private bubbleVel: Float32Array
+  private plankton: THREE.Points
+  private shafts: THREE.Mesh[] = []
+  private vents: THREE.Points[] = []
+  private smoke: THREE.Points[] = []
+  private jellies: THREE.Group[] = []
+  private fishDummy = new THREE.Object3D()
+  private post: PostPipeline
+  private skyMat: THREE.ShaderMaterial
+  private water: THREE.Mesh
+  private beaconPulse = 0
+  private envMap: THREE.Texture | null = null
+
   constructor(canvas: HTMLCanvasElement) {
     this.height = new HeightField()
-    this.camera = new THREE.PerspectiveCamera(72, 1, 0.08, 700)
+    this.quality = settingsFor(loadQuality())
+    this.camera = new THREE.PerspectiveCamera(70, 1, 0.08, 900)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
+    this.renderer.setPixelRatio(this.quality.dpr)
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.05
+    this.renderer.toneMappingExposure = 0.98
+    this.renderer.shadowMap.enabled = this.quality.shadows
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
 
+    this.textures = createTextureLibrary()
     this.uniforms = {
       time: { value: 0 },
       night: { value: 0 },
-      fogColor: { value: new THREE.Color('#1a8a9a') },
-      fogDensity: { value: 0.018 },
+      fogColor: { value: new THREE.Color('#2aa8b4') },
+      fogDensity: { value: 0.012 },
       sunDir: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
+      underwater: { value: 1 },
     }
 
-    this.scene.fog = new THREE.FogExp2(0x1a8a9a, 0.018)
-    this.scene.background = new THREE.Color('#1a8a9a')
+    this.scene.fog = new THREE.FogExp2(0x2aa8b4, 0.012)
+    this.scene.background = new THREE.Color('#2aa8b4')
     this.scene.add(this.hemi)
     this.scene.add(this.ambient)
     this.camera.add(this.fill)
     this.fill.position.set(0, 0.4, 0)
     this.sun.position.set(40, 80, 20)
+    this.sun.castShadow = this.quality.shadows
+    this.sun.shadow.mapSize.set(1024, 1024)
+    this.sun.shadow.camera.near = 10
+    this.sun.shadow.camera.far = 220
+    this.sun.shadow.camera.left = -70
+    this.sun.shadow.camera.right = 70
+    this.sun.shadow.camera.top = 70
+    this.sun.shadow.camera.bottom = -70
+    this.sun.shadow.bias = -0.0008
     this.scene.add(this.sun)
+    this.scene.add(this.sun.target)
+    this.rim.position.set(-40, 20, -30)
+    this.scene.add(this.rim)
     this.headlamp.castShadow = false
     this.camera.add(this.headlamp)
     this.headlamp.position.set(0, 0, 0)
@@ -88,9 +145,10 @@ export class World {
     this.camera.add(this.headlamp.target)
     this.scene.add(this.camera)
 
-    this.buildSky()
+    this.skyMat = this.buildSky()
+    this.buildEnvironment()
     this.buildSeabed()
-    this.buildWater()
+    this.water = this.buildWater()
     this.buildPod()
     this.buildInterior()
     this.buildFlora()
@@ -99,9 +157,13 @@ export class World {
     const bubblePack = this.buildBubbles()
     this.bubbles = bubblePack.points
     this.bubbleVel = bubblePack.vel
+    this.plankton = this.buildPlankton()
     this.buildVents()
+    this.buildTrenchProps()
     this.buildWrecks()
     this.buildFishSchools()
+    this.viewmodel = new Viewmodel(this.camera)
+    this.post = new PostPipeline(this.renderer, this.scene, this.camera, this.textures.droplet, this.quality)
     this.resize()
   }
 
@@ -110,8 +172,19 @@ export class World {
     const h = window.innerHeight
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
+    this.renderer.setPixelRatio(this.quality.dpr)
     this.renderer.setSize(w, h)
+    this.post.setSize(w, h, this.quality.dpr)
+  }
+
+  setQuality(tier: QualityTier): void {
+    this.quality = settingsFor(tier)
+    this.renderer.shadowMap.enabled = this.quality.shadows
+    this.sun.castShadow = this.quality.shadows
+    this.post.applyQuality(this.quality)
+    this.plankton.visible = this.quality.particleScale > 0.4
+    for (const shaft of this.shafts) shaft.visible = this.quality.godRays > 0
+    this.resize()
   }
 
   sampleHeight(x: number, z: number): number {
@@ -124,45 +197,68 @@ export class World {
     const sunY = Math.sin(sunAngle)
     const night = THREE.MathUtils.clamp(0.15 - sunY, 0, 1)
     this.uniforms.night.value = night
-    this.uniforms.sunDir.value.set(Math.cos(sunAngle), Math.max(0.12, sunY), 0.28).normalize()
+    this.uniforms.sunDir.value.set(Math.cos(sunAngle), Math.max(0.18, sunY), 0.28).normalize()
     this.sun.position.copy(this.uniforms.sunDir.value).multiplyScalar(120)
-    this.sun.intensity = THREE.MathUtils.lerp(0.35, 1.2, 1 - night)
-    this.hemi.intensity = THREE.MathUtils.lerp(0.5, 0.88, 1 - night)
-    this.ambient.intensity = inside ? 0.7 : camY < 0 ? 0.55 : 0.28
-    this.fill.intensity = inside ? 0.4 : camY < 0 ? 2.4 : 0.3
+    this.sun.target.position.set(x, 0, z)
+    this.sun.intensity = THREE.MathUtils.lerp(0.4, 1.45, 1 - night)
+    this.hemi.intensity = THREE.MathUtils.lerp(0.55, 0.95, 1 - night)
+    this.ambient.intensity = inside ? 0.55 : camY < 0 ? 0.42 : 0.28
+    this.fill.intensity = inside ? 0.35 : camY < 0 ? 1.6 : 0.25
+    this.rim.intensity = inside ? 0.1 : 0.32
 
     const biome = biomeAt(x, z, this.sampleHeight(x, z))
     const depth = Math.max(0, -camY)
-    let fog = new THREE.Color('#87c6e8')
-    let density = 0.0035
+    let fog = new THREE.Color('#9fd4ee')
+    let density = 0.0028
+    const underwater = !inside && camY < 0.2
+    this.uniforms.underwater.value = underwater ? 1 : 0
+    this.skyMat.uniforms.uUnderwater.value = underwater ? 1 : 0
     if (inside) {
       fog = new THREE.Color('#1a242c')
-      density = 0.01
-    } else if (camY < 0.2) {
+      density = 0.012
+    } else if (underwater) {
       if (biome === 'shallows') {
-        fog = new THREE.Color('#1a8a9a')
-        density = 0.014 + depth * 0.0002
+        fog = new THREE.Color('#1f9aaa')
+        density = 0.011 + depth * 0.00014
       } else if (biome === 'kelp') {
-        fog = new THREE.Color('#0d4a3a')
-        density = 0.02 + depth * 0.00022
+        fog = new THREE.Color('#0f5a48')
+        density = 0.016 + depth * 0.00018
       } else {
-        fog = new THREE.Color('#123044')
-        density = 0.012 + depth * 0.0001
+        fog = new THREE.Color('#102838')
+        density = 0.013 + depth * 0.0001
       }
-      fog.lerp(new THREE.Color('#02060c'), night * 0.45)
+      fog.lerp(new THREE.Color('#041018'), night * 0.5)
+      fog.lerp(new THREE.Color('#06202c'), Math.min(0.45, depth * 0.004))
     }
     this.uniforms.fogColor.value.copy(fog)
     this.uniforms.fogDensity.value = density
+    this.skyMat.uniforms.uFogColor.value.copy(fog)
     const sceneFog = this.scene.fog as THREE.FogExp2
     sceneFog.color.copy(fog)
     sceneFog.density = density
     this.scene.background = fog
+    this.water.visible = !inside
+    this.bubbles.visible = !inside
+    this.plankton.visible = !inside && this.quality.particleScale > 0.4
+    for (const shaft of this.shafts) shaft.visible = !inside && this.quality.godRays > 0
   }
 
   updateDecor(dt: number, time: number): void {
     this.uniforms.time.value = time
-    this.pod.position.y = 0.55 + Math.sin(time * 0.8) * 0.12
+    this.pod.position.y = 0.42 + Math.sin(time * 0.8) * 0.1
     this.pod.rotation.y = Math.sin(time * 0.15) * 0.04
+    this.beaconPulse += dt
+    const beacon = this.pod.getObjectByName('beacon')
+    const beaconLight = this.pod.getObjectByName('beaconLight') as THREE.PointLight | undefined
+    const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(this.beaconPulse * 5.5))
+    if (beacon) {
+      const mat = (beacon as THREE.Mesh).material as THREE.MeshStandardMaterial
+      mat.emissiveIntensity = 1.4 + pulse * 2.2
+    }
+    if (beaconLight) beaconLight.intensity = 1.2 + pulse * 2.4
+
+    const holo = this.interior.getObjectByName('holo')
+    if (holo) holo.rotation.z = time * 0.8
 
     const pos = this.bubbles.geometry.getAttribute('position') as THREE.BufferAttribute
     for (let i = 0; i < pos.count; i++) {
@@ -172,41 +268,119 @@ export class World {
     }
     pos.needsUpdate = true
 
-    for (const shaft of this.shafts) {
-      shaft.rotation.z = Math.sin(time * 0.2 + shaft.position.x) * 0.05
+    for (let i = 0; i < this.shafts.length; i++) {
+      const shaft = this.shafts[i]
+      shaft.rotation.z = (shaft.userData.baseZ as number) + Math.sin(time * 0.18 + i) * 0.04
     }
+
+    for (const jelly of this.jellies) {
+      jelly.position.y += Math.sin(time * 1.2 + jelly.position.x) * dt * 0.35
+      jelly.rotation.y += dt * 0.15
+    }
+
+    for (const pts of this.vents) this.liftPoints(pts, dt, 1.4, 10)
+    for (const pts of this.smoke) this.liftPoints(pts, dt, 0.9, 14)
 
     this.animateSchool(this.glowFish, this.glowFishState, time, 0.55)
     this.animateSchool(this.saltFish, this.saltFishState, time, 0.42)
   }
 
   updateTitleCamera(time: number): void {
-    const t = time * 0.07
-    const r = 26 + Math.sin(t * 0.6) * 5
+    const t = time * 0.045
     this.camera.up.set(0, 1, 0)
-    this.camera.position.set(Math.cos(t) * r, -4.6 + Math.sin(t * 1.3) * 0.5, Math.sin(t) * r)
-    this.camera.lookAt(Math.cos(t + 0.7) * 4, -1.4, Math.sin(t + 0.7) * 4)
+    this.camera.position.set(9.5 + Math.sin(t) * 1.2, -2.35 + Math.sin(t * 1.4) * 0.15, 13.8 + Math.cos(t * 0.7) * 0.8)
+    this.camera.lookAt(0.2, -0.15, 0.4)
+    this.viewmodel.group.visible = false
+  }
+
+  updatePlayView(opts: {
+    dt: number
+    time: number
+    moving: boolean
+    scanning: boolean
+    lampOn: boolean
+    inside: boolean
+    underwater: boolean
+    lowO2: boolean
+    crush: boolean
+    showTools?: boolean
+  }): void {
+    this.viewmodel.update(opts.dt, {
+      moving: opts.moving,
+      scanning: opts.scanning,
+      lampOn: opts.lampOn,
+      visible: (opts.showTools ?? true) && !opts.inside,
+      time: opts.time,
+    })
+    this.post.update({
+      time: opts.time,
+      underwater: opts.underwater,
+      lowO2: opts.lowO2,
+      crush: opts.crush,
+      droplet: opts.underwater ? 0.08 : 0,
+    })
   }
 
   render(): void {
-    this.renderer.render(this.scene, this.camera)
+    this.post.render(this.scene, this.camera)
   }
 
-  private buildSky(): void {
+  private liftPoints(pts: THREE.Points, dt: number, speed: number, maxRise: number): void {
+    const attr = pts.geometry.getAttribute('position') as THREE.BufferAttribute
+    const baseY = pts.userData.baseY as number
+    for (let i = 0; i < attr.count; i++) {
+      let y = attr.getY(i) + speed * dt * (0.6 + (i % 5) * 0.12)
+      if (y > baseY + maxRise) y = baseY
+      attr.setY(i, y)
+    }
+    attr.needsUpdate = true
+  }
+
+  private buildSky(): THREE.ShaderMaterial {
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uSunDir: this.uniforms.sunDir,
         uNight: this.uniforms.night,
-        uHorizon: { value: new THREE.Color('#f0c9a0') },
-        uZenith: { value: new THREE.Color('#4aa0d8') },
+        uHorizon: { value: new THREE.Color('#f3d2a8') },
+        uZenith: { value: new THREE.Color('#4aa8dc') },
+        uFogColor: { value: this.uniforms.fogColor.value.clone() },
+        uUnderwater: this.uniforms.underwater,
       },
       vertexShader: SKY_VERT,
       fragmentShader: SKY_FRAG,
       side: THREE.BackSide,
       depthWrite: false,
     })
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(480, 24, 16), mat)
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(820, 32, 20), mat)
     this.scene.add(sky)
+    return mat
+  }
+
+  private buildEnvironment(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    const envScene = new THREE.Scene()
+    const envSky = new THREE.Mesh(
+      new THREE.SphereGeometry(20, 24, 16),
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uSunDir: { value: new THREE.Vector3(0.4, 0.85, 0.2) },
+          uNight: { value: 0 },
+          uHorizon: { value: new THREE.Color('#f3d2a8') },
+          uZenith: { value: new THREE.Color('#4aa8dc') },
+          uFogColor: { value: new THREE.Color('#2bb8c4') },
+          uUnderwater: { value: 0 },
+        },
+        vertexShader: SKY_VERT,
+        fragmentShader: SKY_FRAG,
+        side: THREE.BackSide,
+      }),
+    )
+    envScene.add(envSky)
+    const rt = pmrem.fromScene(envScene, 0.04)
+    this.envMap = rt.texture
+    this.scene.environment = this.envMap
+    pmrem.dispose()
+    envSky.geometry.dispose()
   }
 
   private buildSeabed(): void {
@@ -232,23 +406,31 @@ export class World {
         uSunDir: this.uniforms.sunDir,
         uFogColor: this.uniforms.fogColor,
         uFogDensity: this.uniforms.fogDensity,
-        uCaustic: { value: 1 },
+        uCaustic: { value: 0.68 },
         uNight: this.uniforms.night,
+        uSandMap: { value: this.textures.sand.map },
+        uSandNormal: { value: this.textures.sand.normalMap },
+        uRockMap: { value: this.textures.rock.map },
+        uRockNormal: { value: this.textures.rock.normalMap },
       },
       vertexShader: SEABED_VERT,
       fragmentShader: SEABED_FRAG,
       vertexColors: true,
     })
-    this.scene.add(new THREE.Mesh(geo, mat))
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.receiveShadow = true
+    this.scene.add(mesh)
   }
 
-  private buildWater(): void {
+  private buildWater(): THREE.Mesh {
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: this.uniforms.time,
         uSunDir: this.uniforms.sunDir,
-        uDeepColor: { value: new THREE.Color('#0b4d66') },
-        uShallowColor: { value: new THREE.Color('#2ec4c8') },
+        uDeepColor: { value: new THREE.Color('#0b5a72') },
+        uShallowColor: { value: new THREE.Color('#3ad4d0') },
+        uFogColor: this.uniforms.fogColor,
+        uFogDensity: this.uniforms.fogDensity,
         uNight: this.uniforms.night,
       },
       vertexShader: WATER_VERT,
@@ -257,131 +439,179 @@ export class World {
       side: THREE.DoubleSide,
       depthWrite: false,
     })
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE + 40, WORLD_SIZE + 40, 120, 120), mat)
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600, 140, 140), mat)
     water.rotation.x = -Math.PI / 2
     water.position.y = 0
     this.scene.add(water)
+    return water
   }
 
   private buildPod(): void {
-    const hull = new THREE.Mesh(
-      new THREE.CapsuleGeometry(1.5, 2.4, 6, 12),
-      new THREE.MeshStandardMaterial({ color: 0xf4f8fa, metalness: 0.22, roughness: 0.34, emissive: 0x3a5a66, emissiveIntensity: 0.35 }),
-    )
-    hull.rotation.z = Math.PI / 2
-    const stripe = new THREE.Mesh(
-      new THREE.TorusGeometry(1.52, 0.14, 8, 20),
-      new THREE.MeshStandardMaterial({ color: 0xff7a3a, emissive: 0xff5a22, emissiveIntensity: 0.7 }),
-    )
-    stripe.rotation.y = Math.PI / 2
-    const hatch = new THREE.Mesh(
-      new THREE.CircleGeometry(0.55, 16),
-      new THREE.MeshStandardMaterial({ color: 0x16303a, emissive: 0x1ec8d4, emissiveIntensity: 0.85 }),
-    )
-    hatch.position.set(2.55, 0.1, 0)
-    hatch.rotation.y = Math.PI / 2
-    const windowMat = new THREE.MeshStandardMaterial({ color: 0x9fefff, emissive: 0x3ad0e0, emissiveIntensity: 0.9 })
-    const winL = new THREE.Mesh(new THREE.CircleGeometry(0.28, 12), windowMat)
-    const winR = winL.clone()
-    winL.position.set(0.4, 0.35, 1.48)
-    winR.position.set(0.4, 0.35, -1.48)
-    winR.rotation.y = Math.PI
-    const light = new THREE.PointLight(0x7fe7ff, 3.4, 22)
-    light.position.set(0, 1.2, 0)
-    this.pod.add(hull, stripe, hatch, winL, winR, light)
-    this.pod.position.set(0, 0.55, 0)
+    const built = createLifepod(this.textures)
+    this.pod.add(built)
+    this.pod.position.set(0, 0.42, 0)
     this.scene.add(this.pod)
   }
 
   private buildInterior(): void {
     this.interior.position.set(0, 400, 0)
-    const room = new THREE.Mesh(
-      new THREE.BoxGeometry(8, 3.4, 8),
-      new THREE.MeshStandardMaterial({ color: 0x6d8490, side: THREE.BackSide, roughness: 0.62, emissive: 0x1a3038, emissiveIntensity: 0.25 }),
-    )
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(3.6, 24),
-      new THREE.MeshStandardMaterial({ color: 0x3d515c, roughness: 0.7 }),
-    )
-    floor.rotation.x = -Math.PI / 2
-    floor.position.y = -1.5
-    const fab = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 1.2, 0.7),
-      new THREE.MeshStandardMaterial({ color: 0x3d5562, emissive: 0x145566, emissiveIntensity: 0.7 }),
-    )
-    fab.position.set(0, -0.8, -2.6)
-    const lamp = new THREE.PointLight(0xd7f6ff, 5.5, 16)
-    lamp.position.set(0, 1.1, 0)
-    this.interior.add(room, floor, fab, lamp)
+    this.interior.add(createInterior(this.textures))
     this.scene.add(this.interior)
   }
 
+  private coralMat(color: number, emissive = 0x000000, emit = 0): THREE.MeshStandardMaterial {
+    const mat = applyPbr(
+      new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.04, emissive, emissiveIntensity: emit }),
+      this.textures.coral,
+      { roughness: 0.7, metalness: 0.04 },
+    )
+    mat.envMapIntensity = 0.45
+    return mat
+  }
+
+  private rockMat(): THREE.MeshStandardMaterial {
+    const mat = applyPbr(
+      new THREE.MeshStandardMaterial({ color: 0x8a8680, roughness: 0.82, metalness: 0.06 }),
+      this.textures.rock,
+      { roughness: 0.88, metalness: 0.05 },
+    )
+    return mat
+  }
+
   private buildFlora(): void {
-    const coralGeo = new THREE.IcosahedronGeometry(1, 1)
-    const coralMat = new THREE.MeshStandardMaterial({ color: 0xff7f6a, roughness: 0.7, flatShading: true })
-    const tableGeo = new THREE.CylinderGeometry(1.4, 1.6, 0.28, 8)
-    const tableMat = new THREE.MeshStandardMaterial({ color: 0xf0b35a, roughness: 0.65, flatShading: true })
-    const brainCount = 220
-    const tableCount = 140
-    const brains = new THREE.InstancedMesh(coralGeo, coralMat, brainCount)
-    const tables = new THREE.InstancedMesh(tableGeo, tableMat, tableCount)
     const dummy = new THREE.Object3D()
+    const brains = new THREE.InstancedMesh(createBrainCoralGeometry(), this.coralMat(0xff8a72), 180)
+    const plates = new THREE.InstancedMesh(createPlateCoralGeometry(), this.coralMat(0xf0c070, 0xffaa55, 0.12), 110)
+    const horns = new THREE.InstancedMesh(createStaghornGeometry(), this.coralMat(0xffb08a), 140)
+    const fans = new THREE.InstancedMesh(
+      createSeaFanGeometry(),
+      new THREE.MeshStandardMaterial({
+        color: 0xff6a8a,
+        roughness: 0.55,
+        side: THREE.DoubleSide,
+        emissive: 0x661828,
+        emissiveIntensity: 0.15,
+      }),
+      70,
+    )
+    const anemones = new THREE.InstancedMesh(createAnemoneGeometry(), this.coralMat(0xff88aa, 0xff6688, 0.25), 60)
+    const rocks = new THREE.InstancedMesh(createRockGeometry(2), this.rockMat(), 90)
+    brains.castShadow = plates.castShadow = horns.castShadow = rocks.castShadow = true
+
     let bi = 0
-    let ti = 0
-    for (let i = 0; i < 900 && (bi < brainCount || ti < tableCount); i++) {
-      const x = randRange(-70, 70)
-      const z = randRange(-70, 70)
-      if (Math.hypot(x, z) > 74 || Math.hypot(x, z) < 8) continue
+    let pi = 0
+    let hi = 0
+    let fi = 0
+    let ai = 0
+    let ri = 0
+    for (let i = 0; i < 1400; i++) {
+      const x = randRange(-72, 72)
+      const z = randRange(-72, 72)
+      const r = Math.hypot(x, z)
+      if (r > 74 || r < 7) continue
       const y = terrainHeight(x, z)
       if (biomeAt(x, z, y) !== 'shallows') continue
-      dummy.position.set(x, y + 0.4, z)
-      dummy.rotation.set(randRange(0, 0.4), randRange(0, Math.PI * 2), randRange(0, 0.4))
-      if (bi < brainCount && Math.random() > 0.4) {
-        dummy.scale.setScalar(randRange(0.5, 1.4))
+      dummy.position.set(x, y, z)
+      dummy.rotation.set(randRange(-0.15, 0.15), randRange(0, Math.PI * 2), randRange(-0.15, 0.15))
+      const roll = Math.random()
+      if (roll < 0.22 && bi < 180) {
+        dummy.position.y = y + 0.35
+        dummy.scale.setScalar(randRange(0.55, 1.45))
         dummy.updateMatrix()
         brains.setMatrixAt(bi++, dummy.matrix)
-      } else if (ti < tableCount) {
-        dummy.scale.set(randRange(0.7, 1.5), 1, randRange(0.7, 1.5))
+      } else if (roll < 0.38 && pi < 110) {
+        dummy.position.y = y + 0.45
+        dummy.scale.set(randRange(0.7, 1.4), 1, randRange(0.7, 1.4))
         dummy.updateMatrix()
-        tables.setMatrixAt(ti++, dummy.matrix)
+        plates.setMatrixAt(pi++, dummy.matrix)
+      } else if (roll < 0.58 && hi < 140) {
+        dummy.scale.setScalar(randRange(0.8, 1.6))
+        dummy.updateMatrix()
+        horns.setMatrixAt(hi++, dummy.matrix)
+      } else if (roll < 0.7 && fi < 70) {
+        dummy.scale.setScalar(randRange(0.8, 1.5))
+        dummy.updateMatrix()
+        fans.setMatrixAt(fi++, dummy.matrix)
+      } else if (roll < 0.8 && ai < 60) {
+        dummy.scale.setScalar(randRange(0.8, 1.4))
+        dummy.updateMatrix()
+        anemones.setMatrixAt(ai++, dummy.matrix)
+      } else if (ri < 90) {
+        dummy.position.y = y + 0.2
+        dummy.scale.set(randRange(0.8, 2.2), randRange(0.5, 1.3), randRange(0.8, 2.2))
+        dummy.updateMatrix()
+        rocks.setMatrixAt(ri++, dummy.matrix)
       }
     }
     brains.count = bi
-    tables.count = ti
-    this.scene.add(brains, tables)
+    plates.count = pi
+    horns.count = hi
+    fans.count = fi
+    anemones.count = ai
+    rocks.count = ri
+    this.scene.add(brains, plates, horns, fans, anemones, rocks)
 
-    const archMat = new THREE.MeshStandardMaterial({ color: 0xd9846a, roughness: 0.72, flatShading: true })
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.3
-      const r = 36 + (i % 3) * 8
-      const x = Math.cos(a) * r
-      const z = Math.sin(a) * r
-      const y = terrainHeight(x, z)
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.55, 6, 12, Math.PI), archMat)
-      arch.position.set(x, y + 0.2, z)
+    const archMat = this.coralMat(0xe09078)
+    const heroArch = new THREE.Mesh(createArchGeometry(), archMat)
+    heroArch.position.set(6.5, terrainHeight(6.5, 8.5) + 0.1, 8.5)
+    heroArch.rotation.y = 0.7
+    heroArch.castShadow = true
+    this.scene.add(heroArch)
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + 0.4
+      const rad = 34 + (i % 3) * 9
+      const x = Math.cos(a) * rad
+      const z = Math.sin(a) * rad
+      const arch = new THREE.Mesh(createArchGeometry(), archMat)
+      arch.position.set(x, terrainHeight(x, z) + 0.15, z)
       arch.rotation.y = a
       this.scene.add(arch)
     }
 
-    const kelpGeo = new THREE.CylinderGeometry(0.16, 0.34, 1, 6, 6, true)
-    kelpGeo.translate(0, 0.5, 0)
-    const phases = new Float32Array(280)
+    const kelpGeo = createKelpStalkGeometry()
+    const phases = new Float32Array(320)
     const kelpMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: this.uniforms.time,
         uFogColor: this.uniforms.fogColor,
         uFogDensity: this.uniforms.fogDensity,
         uNight: this.uniforms.night,
-        uColor: { value: new THREE.Color('#2f9a58') },
-        uGlow: { value: new THREE.Color('#e7ff86') },
+        uSunDir: this.uniforms.sunDir,
+        uColor: { value: new THREE.Color('#1f7a48') },
+        uGlow: { value: new THREE.Color('#8fdc62') },
+        uKelpMap: { value: this.textures.kelp.map },
+        uKelpAlpha: { value: this.textures.kelp.alphaMap },
+        uUseMap: { value: 0 },
       },
       vertexShader: KELP_VERT,
       fragmentShader: KELP_FRAG,
       side: THREE.DoubleSide,
     })
-    const kelp = new THREE.InstancedMesh(kelpGeo, kelpMat, 280)
+    const kelp = new THREE.InstancedMesh(kelpGeo, kelpMat, 320)
+    const leafMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: this.uniforms.time,
+        uFogColor: this.uniforms.fogColor,
+        uFogDensity: this.uniforms.fogDensity,
+        uNight: this.uniforms.night,
+        uSunDir: this.uniforms.sunDir,
+        uColor: { value: new THREE.Color('#2f9a58') },
+        uGlow: { value: new THREE.Color('#c8f07a') },
+        uKelpMap: { value: this.textures.kelp.map },
+        uKelpAlpha: { value: this.textures.kelp.alphaMap },
+        uUseMap: { value: 1 },
+      },
+      vertexShader: KELP_VERT,
+      fragmentShader: KELP_FRAG,
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+    })
+    const leavesPer = this.quality.kelpLeaves
+    const leaves = new THREE.InstancedMesh(createKelpLeafGeometry(), leafMat, 320 * leavesPer)
+    const leafPhases = new Float32Array(320 * leavesPer)
     let ki = 0
-    for (let i = 0; i < 700 && ki < 280; i++) {
+    for (let i = 0; i < 900 && ki < 320; i++) {
       const x = randRange(-150, 150)
       const z = randRange(-150, 150)
       const r = Math.hypot(x, z)
@@ -389,7 +619,7 @@ export class World {
       const y = terrainHeight(x, z)
       dummy.position.set(x, y, z)
       dummy.rotation.set(0, randRange(0, Math.PI * 2), 0)
-      dummy.scale.set(1, randRange(8, 15), 1)
+      dummy.scale.set(1, randRange(9, 16), 1)
       dummy.updateMatrix()
       kelp.setMatrixAt(ki, dummy.matrix)
       phases[ki] = Math.random() * Math.PI * 2
@@ -397,68 +627,116 @@ export class World {
     }
     kelp.count = ki
     kelpGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1))
-    this.scene.add(kelp)
-    this.scene.userData.kelpMat = kelpMat
 
-    const seedGeo = new THREE.SphereGeometry(0.28, 8, 8)
-    const seedMat = new THREE.MeshStandardMaterial({ color: 0xe7ff86, emissive: 0xb6e04a, emissiveIntensity: 1.3 })
-    const seeds = new THREE.InstancedMesh(seedGeo, seedMat, ki)
-    const seedDummy = new THREE.Object3D()
     const kelpMatrix = new THREE.Matrix4()
     const kelpPos = new THREE.Vector3()
     const kelpQuat = new THREE.Quaternion()
     const kelpScale = new THREE.Vector3()
+    let li = 0
     for (let i = 0; i < ki; i++) {
       kelp.getMatrixAt(i, kelpMatrix)
       kelpMatrix.decompose(kelpPos, kelpQuat, kelpScale)
-      seedDummy.position.set(kelpPos.x, kelpPos.y + kelpScale.y * 0.92, kelpPos.z)
-      seedDummy.scale.setScalar(1)
+      for (let k = 0; k < leavesPer; k++) {
+        const t = 0.18 + (k / leavesPer) * 0.78
+        dummy.position.set(kelpPos.x, kelpPos.y + kelpScale.y * t, kelpPos.z)
+        dummy.quaternion.copy(kelpQuat)
+        dummy.rotateY((k * 2.3) % (Math.PI * 2))
+        dummy.rotateZ(0.55)
+        dummy.scale.setScalar(randRange(0.75, 1.2))
+        dummy.updateMatrix()
+        leaves.setMatrixAt(li, dummy.matrix)
+        leafPhases[li] = phases[i] + k * 0.2
+        li++
+      }
+    }
+    leaves.count = li
+    leaves.geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(leafPhases, 1))
+    this.scene.add(kelp, leaves)
+    this.scene.userData.kelpMat = kelpMat
+
+    const seedGeo = createSeedClusterGeometry()
+    const seedMat = new THREE.MeshStandardMaterial({
+      color: 0xffd56a,
+      emissive: 0xffb43a,
+      emissiveIntensity: 1.8,
+      roughness: 0.35,
+    })
+    const seeds = new THREE.InstancedMesh(seedGeo, seedMat, ki)
+    const seedDummy = new THREE.Object3D()
+    for (let i = 0; i < ki; i++) {
+      kelp.getMatrixAt(i, kelpMatrix)
+      kelpMatrix.decompose(kelpPos, kelpQuat, kelpScale)
+      seedDummy.position.set(kelpPos.x, kelpPos.y + kelpScale.y * 0.9, kelpPos.z)
+      seedDummy.scale.setScalar(1.15)
       seedDummy.updateMatrix()
       seeds.setMatrixAt(i, seedDummy.matrix)
     }
     this.scene.add(seeds)
+    const seedLight = new THREE.PointLight(0xffc060, 1.4, 18)
+    seedLight.position.set(110, terrainHeight(110, 0) + 10, 0)
+    this.scene.add(seedLight)
 
-    const grassGeo = new THREE.ConeGeometry(0.08, 1.1, 4)
-    grassGeo.translate(0, 0.55, 0)
-    const grass = new THREE.InstancedMesh(
-      grassGeo,
-      new THREE.MeshStandardMaterial({ color: 0x3cb37a, roughness: 0.8 }),
-      260,
+    const ferns = new THREE.InstancedMesh(
+      createSeaFanGeometry(),
+      new THREE.MeshStandardMaterial({ color: 0x3cb37a, roughness: 0.7, side: THREE.DoubleSide }),
+      160,
     )
     let gi = 0
-    for (let i = 0; i < 500 && gi < 260; i++) {
-      const x = randRange(-68, 68)
-      const z = randRange(-68, 68)
-      if (Math.hypot(x, z) > 72) continue
+    for (let i = 0; i < 400 && gi < 160; i++) {
+      const x = randRange(-145, 145)
+      const z = randRange(-145, 145)
+      const r = Math.hypot(x, z)
+      if (r < 82 || r > 148) continue
       dummy.position.set(x, terrainHeight(x, z), z)
       dummy.rotation.set(randRange(-0.2, 0.2), randRange(0, 6), randRange(-0.2, 0.2))
-      dummy.scale.setScalar(randRange(0.7, 1.4))
+      dummy.scale.setScalar(randRange(0.45, 0.9))
       dummy.updateMatrix()
-      grass.setMatrixAt(gi++, dummy.matrix)
+      ferns.setMatrixAt(gi++, dummy.matrix)
     }
-    grass.count = gi
-    this.scene.add(grass)
+    ferns.count = gi
+    this.scene.add(ferns)
 
-    const glowGeo = new THREE.SphereGeometry(0.18, 6, 6)
-    const glowMat = new THREE.MeshStandardMaterial({ color: 0x66f0ff, emissive: 0x33ccee, emissiveIntensity: 1.4 })
+    const kelpRocks = new THREE.InstancedMesh(createRockGeometry(5), this.rockMat(), 70)
+    let kri = 0
+    for (let i = 0; i < 200 && kri < 70; i++) {
+      const x = randRange(-145, 145)
+      const z = randRange(-145, 145)
+      const r = Math.hypot(x, z)
+      if (r < 84 || r > 148) continue
+      dummy.position.set(x, terrainHeight(x, z) + 0.2, z)
+      dummy.rotation.set(0, randRange(0, 6), 0)
+      dummy.scale.set(randRange(1.2, 3.2), randRange(0.7, 1.8), randRange(1.2, 3.2))
+      dummy.updateMatrix()
+      kelpRocks.setMatrixAt(kri++, dummy.matrix)
+    }
+    kelpRocks.count = kri
+    this.scene.add(kelpRocks)
+
+    const glowGeo = new THREE.OctahedronGeometry(0.22, 0)
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0x66f0ff, emissive: 0x33ccee, emissiveIntensity: 1.8 })
     const glow = new THREE.InstancedMesh(glowGeo, glowMat, 90)
-    let li = 0
-    for (let i = 0; i < 200 && li < 90; i++) {
+    let lgi = 0
+    for (let i = 0; i < 200 && lgi < 90; i++) {
       const x = randRange(-200, 200)
       const z = randRange(-200, 200)
       if (Math.hypot(x, z) < 150) continue
       dummy.position.set(x, terrainHeight(x, z) + 0.3, z)
       dummy.scale.setScalar(randRange(0.7, 1.6))
       dummy.updateMatrix()
-      glow.setMatrixAt(li++, dummy.matrix)
+      glow.setMatrixAt(lgi++, dummy.matrix)
     }
-    glow.count = li
+    glow.count = lgi
     this.scene.add(glow)
   }
 
   private buildShafts(): void {
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.uniforms.time, uNight: this.uniforms.night },
+      uniforms: {
+        uTime: this.uniforms.time,
+        uNight: this.uniforms.night,
+        uFogColor: this.uniforms.fogColor,
+        uFogDensity: this.uniforms.fogDensity,
+      },
       vertexShader: SHAFT_VERT,
       fragmentShader: SHAFT_FRAG,
       transparent: true,
@@ -466,34 +744,91 @@ export class World {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     })
-    for (let i = 0; i < 7; i++) {
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6, 22), mat)
-      const a = (i / 7) * Math.PI * 2
-      mesh.position.set(Math.cos(a) * 22, -8, Math.sin(a) * 22)
+    const count = 12
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 28), mat)
+      const a = (i / count) * Math.PI * 2
+      const rad = 10 + (i % 4) * 8
+      mesh.position.set(Math.cos(a) * rad, -9, Math.sin(a) * rad)
       mesh.rotation.y = a
+      mesh.rotation.z = 0.38
+      mesh.rotation.x = 0.16
+      mesh.userData.baseZ = 0.38
+      this.shafts.push(mesh)
+      this.scene.add(mesh)
+    }
+    for (let i = 0; i < 6; i++) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 30), mat)
+      const a = (i / 6) * Math.PI * 2
+      mesh.position.set(Math.cos(a) * 112, terrainHeight(Math.cos(a) * 112, Math.sin(a) * 112) + 12, Math.sin(a) * 112)
+      mesh.rotation.y = a
+      mesh.rotation.z = 0.32
+      mesh.userData.baseZ = 0.32
       this.shafts.push(mesh)
       this.scene.add(mesh)
     }
   }
 
-  private buildBubbles(): { points: THREE.Points; vel: Float32Array } {
-    const count = 140
+  private makePoints(
+    count: number,
+    map: THREE.Texture,
+    color: number,
+    opacity: number,
+    fill: (i: number, pos: Float32Array, sizes: Float32Array, phases: Float32Array) => void,
+  ): THREE.Points {
     const pos = new Float32Array(count * 3)
-    const vel = new Float32Array(count)
-    for (let i = 0; i < count; i++) {
-      const x = randRange(-60, 60)
-      const z = randRange(-60, 60)
-      pos[i * 3] = x
-      pos[i * 3 + 1] = randRange(terrainHeight(x, z) + 0.5, -0.5)
-      pos[i * 3 + 2] = z
-      vel[i] = randRange(0.6, 1.6)
-    }
+    const sizes = new Float32Array(count)
+    const phases = new Float32Array(count)
+    for (let i = 0; i < count; i++) fill(i, pos, sizes, phases)
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-    const mat = new THREE.PointsMaterial({ map: makeCircleSprite(), color: 0xd8fbff, size: 0.28, transparent: true, opacity: 0.8, depthWrite: false, alphaTest: 0.05 })
-    const points = new THREE.Points(geo, mat)
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1))
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: this.uniforms.time,
+        uPixelRatio: { value: this.quality.dpr },
+        uMap: { value: map },
+        uColor: { value: new THREE.Color(color) },
+        uOpacity: { value: opacity },
+      },
+      vertexShader: PARTICLE_VERT,
+      fragmentShader: PARTICLE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    return new THREE.Points(geo, mat)
+  }
+
+  private buildBubbles(): { points: THREE.Points; vel: Float32Array } {
+    const count = Math.round(180 * this.quality.particleScale)
+    const vel = new Float32Array(count)
+    const points = this.makePoints(count, this.textures.bubble, 0xd8fbff, 0.85, (i, pos, sizes, phases) => {
+      const x = randRange(-70, 70)
+      const z = randRange(-70, 70)
+      pos[i * 3] = x
+      pos[i * 3 + 1] = randRange(terrainHeight(x, z) + 0.5, -0.4)
+      pos[i * 3 + 2] = z
+      sizes[i] = randRange(0.16, 0.38)
+      phases[i] = Math.random() * Math.PI * 2
+      vel[i] = randRange(0.55, 1.7)
+    })
     this.scene.add(points)
     return { points, vel }
+  }
+
+  private buildPlankton(): THREE.Points {
+    const count = Math.round(420 * this.quality.particleScale)
+    const points = this.makePoints(count, this.textures.plankton, 0xc8f4ff, 0.45, (i, pos, sizes, phases) => {
+      pos[i * 3] = randRange(-80, 80)
+      pos[i * 3 + 1] = randRange(-28, -1)
+      pos[i * 3 + 2] = randRange(-80, 80)
+      sizes[i] = randRange(0.05, 0.14)
+      phases[i] = Math.random() * Math.PI * 2
+    })
+    this.scene.add(points)
+    return points
   }
 
   private buildVents(): void {
@@ -503,32 +838,95 @@ export class World {
       [-170, 40],
       [40, 176],
     ]
+    const ventGeo = createVentGeometry()
+    const ventMat = applyPbr(
+      new THREE.MeshStandardMaterial({ color: 0x3a2a24, roughness: 0.78, metalness: 0.08, emissive: 0x331000, emissiveIntensity: 0.2 }),
+      this.textures.rock,
+    )
+    const magmaMat = new THREE.MeshStandardMaterial({ color: 0xff7a22, emissive: 0xff5510, emissiveIntensity: 2.6, roughness: 0.35 })
     for (const [x, z] of spots) {
       const y = terrainHeight(x, z)
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(2.2, 3.4, 8),
-        new THREE.MeshStandardMaterial({ color: 0x3a2a22, emissive: 0xff6a22, emissiveIntensity: 0.85, roughness: 0.8 }),
-      )
-      cone.position.set(x, y + 1.5, z)
-      const light = new THREE.PointLight(0xff7a33, 6.5, 42)
-      light.position.set(x, y + 3, z)
-      this.scene.add(cone, light)
+      const chimney = new THREE.Mesh(ventGeo, ventMat)
+      chimney.position.set(x, y, z)
+      chimney.scale.setScalar(randRange(0.9, 1.25))
+      const magma = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), magmaMat)
+      magma.position.set(x, y + 5.4, z)
+      const light = new THREE.PointLight(0xff7a33, 8.5, 48)
+      light.position.set(x, y + 5.6, z)
+      this.scene.add(chimney, magma, light)
 
-      const count = 40
-      const pos = new Float32Array(count * 3)
-      for (let i = 0; i < count; i++) {
-        pos[i * 3] = x + randRange(-0.6, 0.6)
-        pos[i * 3 + 1] = y + 2 + Math.random() * 8
-        pos[i * 3 + 2] = z + randRange(-0.6, 0.6)
-      }
-      const geo = new THREE.BufferGeometry()
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-      const pts = new THREE.Points(
-        geo,
-        new THREE.PointsMaterial({ map: makeCircleSprite(), color: 0xffb066, size: 0.42, transparent: true, opacity: 0.85, depthWrite: false, alphaTest: 0.05 }),
-      )
+      const count = Math.round(48 * this.quality.particleScale)
+      const pts = this.makePoints(count, this.textures.glow, 0xffb066, 0.9, (i, pos, sizes, phases) => {
+        pos[i * 3] = x + randRange(-0.5, 0.5)
+        pos[i * 3 + 1] = y + 5.2 + Math.random() * 8
+        pos[i * 3 + 2] = z + randRange(-0.5, 0.5)
+        sizes[i] = randRange(0.12, 0.32)
+        phases[i] = Math.random() * 6
+      })
+      pts.userData.baseY = y + 5.2
       this.vents.push(pts)
       this.scene.add(pts)
+
+      const smokeCount = Math.round(36 * this.quality.particleScale)
+      const smoke = this.makePoints(smokeCount, this.textures.smoke, 0x2a2420, 0.45, (i, pos, sizes, phases) => {
+        pos[i * 3] = x + randRange(-0.7, 0.7)
+        pos[i * 3 + 1] = y + 5.4 + Math.random() * 12
+        pos[i * 3 + 2] = z + randRange(-0.7, 0.7)
+        sizes[i] = randRange(0.4, 0.9)
+        phases[i] = Math.random() * 6
+      })
+      smoke.userData.baseY = y + 5.4
+      const smokeMat = smoke.material as THREE.ShaderMaterial
+      smokeMat.blending = THREE.NormalBlending
+      this.smoke.push(smoke)
+      this.scene.add(smoke)
+    }
+  }
+
+  private buildTrenchProps(): void {
+    const dummy = new THREE.Object3D()
+    const pillars = new THREE.InstancedMesh(createPillarGeometry(), this.rockMat(), 28)
+    let pi = 0
+    for (let i = 0; i < 80 && pi < 28; i++) {
+      const x = randRange(-200, 200)
+      const z = randRange(-200, 200)
+      if (Math.hypot(x, z) < 150) continue
+      const y = terrainHeight(x, z)
+      dummy.position.set(x, y + 6, z)
+      dummy.rotation.set(randRange(-0.08, 0.08), randRange(0, 6), randRange(-0.08, 0.08))
+      dummy.scale.set(randRange(0.7, 1.4), randRange(0.7, 1.5), randRange(0.7, 1.4))
+      dummy.updateMatrix()
+      pillars.setMatrixAt(pi++, dummy.matrix)
+    }
+    pillars.count = pi
+    this.scene.add(pillars)
+
+    const worms = new THREE.InstancedMesh(
+      createTubeWormGeometry(),
+      new THREE.MeshStandardMaterial({ color: 0xff66aa, emissive: 0xff3388, emissiveIntensity: 1.1, roughness: 0.4 }),
+      50,
+    )
+    let wi = 0
+    for (let i = 0; i < 120 && wi < 50; i++) {
+      const x = randRange(-200, 200)
+      const z = randRange(-200, 200)
+      if (Math.hypot(x, z) < 152) continue
+      dummy.position.set(x, terrainHeight(x, z), z)
+      dummy.rotation.set(0, randRange(0, 6), 0)
+      dummy.scale.setScalar(randRange(0.8, 1.5))
+      dummy.updateMatrix()
+      worms.setMatrixAt(wi++, dummy.matrix)
+    }
+    worms.count = wi
+    this.scene.add(worms)
+
+    for (let i = 0; i < 10; i++) {
+      const jelly = createJellyGeometry()
+      const a = (i / 10) * Math.PI * 2
+      const r = 160 + (i % 3) * 12
+      jelly.position.set(Math.cos(a) * r, terrainHeight(Math.cos(a) * r, Math.sin(a) * r) + 8 + (i % 4), Math.sin(a) * r)
+      this.jellies.push(jelly)
+      this.scene.add(jelly)
     }
   }
 
@@ -540,34 +938,38 @@ export class World {
       [-40, 168, 0xff66cc],
     ]
     for (const [x, z, color] of sites) {
-      const g = new THREE.Group()
+      const g = createWreck(this.textures, color)
       const y = terrainHeight(x, z)
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(4.2, 1.8, 2.2),
-        new THREE.MeshStandardMaterial({ color: 0x4a5560, metalness: 0.5, roughness: 0.45 }),
-      )
-      const glow = new THREE.Mesh(
-        new THREE.SphereGeometry(0.35, 10, 10),
-        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.6 }),
-      )
-      glow.position.set(0, 1.3, 0)
-      const light = new THREE.PointLight(color, 2.4, 16)
-      light.position.y = 1.6
-      g.add(body, glow, light)
-      g.position.set(x, y + 1.0, z)
+      g.position.set(x, y + 1.1, z)
       g.rotation.y = fbm(x, z) * 4
       this.wrecks.push(g)
       this.scene.add(g)
     }
   }
 
+  private makeFishMaterial(color: number, emissive: number, intensity: number): THREE.MeshStandardMaterial {
+    const mat = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: intensity, roughness: 0.38, metalness: 0.08 })
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.uniforms.time
+      shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         float swim = sin(uTime * 8.0 + transformed.x * 7.0);
+         transformed.z += swim * 0.1 * smoothstep(0.15, -0.45, transformed.x);
+         transformed.y += swim * 0.02;`,
+      )
+    }
+    mat.customProgramCacheKey = () => 'fish-swim'
+    return mat
+  }
+
   private buildFishSchools(): void {
-    const geo = createFishGeometry()
-    const glowMat = new THREE.MeshStandardMaterial({ color: 0x7ef0ff, emissive: 0x2299aa, emissiveIntensity: 0.7 })
-    const saltMat = new THREE.MeshStandardMaterial({ color: 0xf0d48a, emissive: 0x665522, emissiveIntensity: 0.25 })
-    this.glowFish = new THREE.InstancedMesh(geo, glowMat, 36)
-    this.saltFish = new THREE.InstancedMesh(geo, saltMat, 22)
-    for (let i = 0; i < 36; i++) {
+    const glowGeo = createFishGeometry('glow')
+    const saltGeo = createFishGeometry('salt')
+    this.glowFish = new THREE.InstancedMesh(glowGeo, this.makeFishMaterial(0x7ef0ff, 0x2299aa, 0.85), 42)
+    this.saltFish = new THREE.InstancedMesh(saltGeo, this.makeFishMaterial(0xf0d48a, 0x665522, 0.28), 26)
+    for (let i = 0; i < 42; i++) {
       const a = Math.random() * Math.PI * 2
       const r = 12 + Math.random() * 40
       this.glowFishState.push({
@@ -578,7 +980,7 @@ export class World {
         s: randRange(1.5, 2.2),
       })
     }
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 26; i++) {
       const a = Math.random() * Math.PI * 2
       const r = 16 + Math.random() * 36
       this.saltFishState.push({
@@ -626,59 +1028,4 @@ export class World {
   }
 }
 
-export function createFishGeometry(): THREE.BufferGeometry {
-  const body = new THREE.SphereGeometry(0.28, 8, 6)
-  body.scale(1.6, 0.7, 0.55)
-  const tail = new THREE.ConeGeometry(0.16, 0.32, 5)
-  tail.rotateZ(Math.PI / 2)
-  tail.translate(-0.5, 0, 0)
-  const merged = mergeSimple([body, tail])
-  body.dispose()
-  tail.dispose()
-  return merged
-}
-
-function makeCircleSprite(): THREE.CanvasTexture {
-  const c = document.createElement('canvas')
-  c.width = 64
-  c.height = 64
-  const g = c.getContext('2d')
-  if (g) {
-    const grd = g.createRadialGradient(32, 32, 2, 32, 32, 30)
-    grd.addColorStop(0, 'rgba(255,255,255,1)')
-    grd.addColorStop(0.45, 'rgba(255,255,255,0.7)')
-    grd.addColorStop(1, 'rgba(255,255,255,0)')
-    g.fillStyle = grd
-    g.fillRect(0, 0, 64, 64)
-  }
-  const tex = new THREE.CanvasTexture(c)
-  tex.needsUpdate = true
-  return tex
-}
-
-function mergeSimple(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const positions: number[] = []
-  const normals: number[] = []
-  for (const g of geos) {
-    const p = g.getAttribute('position')
-    const n = g.getAttribute('normal')
-    const idx = g.getIndex()
-    if (idx) {
-      for (let i = 0; i < idx.count; i++) {
-        const vi = idx.getX(i)
-        positions.push(p.getX(vi), p.getY(vi), p.getZ(vi))
-        normals.push(n.getX(vi), n.getY(vi), n.getZ(vi))
-      }
-    } else {
-      for (let i = 0; i < p.count; i++) {
-        positions.push(p.getX(i), p.getY(i), p.getZ(i))
-        normals.push(n.getX(i), n.getY(i), n.getZ(i))
-      }
-    }
-  }
-  const out = new THREE.BufferGeometry()
-  out.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  return out
-}
-
+export { createFishGeometry }

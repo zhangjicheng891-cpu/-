@@ -8,6 +8,7 @@ import { Player } from './player.ts'
 import { Survival } from './survival.ts'
 import { World } from './world.ts'
 import { biomeAt } from './worldgen.ts'
+import { loadQuality, saveQuality, QUALITY_LABEL, type QualityTier } from './quality.ts'
 
 type Mode = 'title' | 'playing' | 'paused' | 'inventory' | 'dead' | 'victory'
 
@@ -37,6 +38,10 @@ export class Game {
   private headlampOn = false
   private won = false
   private canvas: HTMLCanvasElement
+  private quality: QualityTier = loadQuality()
+  private lastCrush = false
+  private lastLowO2 = false
+  private lastMoving = false
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
@@ -73,6 +78,12 @@ export class Game {
     })
     document.getElementById('btn-mute')?.addEventListener('click', () => this.toggleMute())
     document.getElementById('btn-close-inv')?.addEventListener('click', () => this.closeInventory())
+    document.getElementById('quality-row')?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('button')
+      const tier = btn?.getAttribute('data-quality')
+      if (tier === 'high' || tier === 'medium' || tier === 'low') this.setQuality(tier)
+    })
+    this.syncQualityButtons()
 
     document.getElementById('inventory-panel')?.addEventListener('click', (e) => {
       const t = e.target as HTMLElement
@@ -134,6 +145,20 @@ export class Game {
     this.audio.unlock()
     const muted = this.audio.toggleMute()
     this.hud.toast(muted ? '已静音' : '声音已开启')
+  }
+
+  private setQuality(tier: QualityTier): void {
+    this.quality = tier
+    saveQuality(tier)
+    this.world.setQuality(tier)
+    this.syncQualityButtons()
+    this.hud.toast(`画质已设为${QUALITY_LABEL[tier]}`)
+  }
+
+  private syncQualityButtons(): void {
+    for (const btn of Array.from(document.querySelectorAll('#quality-row button'))) {
+      btn.classList.toggle('active', btn.getAttribute('data-quality') === this.quality)
+    }
   }
 
   private requestLock(): void {
@@ -342,12 +367,35 @@ export class Game {
       this.world.updateAtmosphere(dt, cam.position.y, cam.position.x, cam.position.z, false)
       this.world.updateDecor(dt, this.time)
       this.entities.update(dt, cam.position, false)
+      this.world.updatePlayView({
+        dt,
+        time: this.time,
+        moving: false,
+        scanning: false,
+        lampOn: false,
+        inside: false,
+        underwater: cam.position.y < 0.2,
+        lowO2: false,
+        crush: false,
+        showTools: false,
+      })
     } else if (this.mode === 'playing') {
       this.tickPlay(dt)
     } else {
       this.player.applyCamera(cam)
       this.world.updateAtmosphere(dt, cam.position.y, this.player.pos.x, this.player.pos.z, this.player.insidePod)
       this.world.updateDecor(dt, this.time)
+      this.world.updatePlayView({
+        dt,
+        time: this.time,
+        moving: false,
+        scanning: false,
+        lampOn: this.headlampOn,
+        inside: this.player.insidePod,
+        underwater: this.player.underwater,
+        lowO2: this.lastLowO2,
+        crush: this.lastCrush,
+      })
     }
 
     this.world.render()
@@ -375,6 +423,21 @@ export class Game {
       insidePod: this.player.insidePod,
       depth,
       inv: this.inv,
+    })
+    this.lastCrush = surv.crush
+    this.lastLowO2 = surv.lowO2
+    this.lastMoving = move.swimming
+    const scanning = this.tool === 'scan' || this.keys.has('KeyF')
+    this.world.updatePlayView({
+      dt,
+      time: this.time,
+      moving: this.lastMoving,
+      scanning,
+      lampOn: this.headlampOn,
+      inside: this.player.insidePod,
+      underwater: this.player.underwater,
+      lowO2: surv.lowO2,
+      crush: surv.crush,
     })
 
     this.audio.setUnderwater(this.player.underwater, depth)
@@ -445,7 +508,18 @@ export class Game {
         yaw: this.player.yaw,
         pitch: this.player.pitch,
         won: this.won,
+        quality: this.quality,
       }),
+      look: (yaw: number, pitch: number) => {
+        this.player.yaw = yaw
+        this.player.pitch = pitch
+      },
+      enterPod: () => this.player.enterPod(),
+      setQuality: (tier: QualityTier) => this.setQuality(tier),
+      setTitle: () => {
+        this.mode = 'title'
+        this.hud.showTitle()
+      },
     }
     ;(window as unknown as { __SHENLAN__: typeof api }).__SHENLAN__ = api
   }
