@@ -101,6 +101,8 @@ jobs:
             release/*.zip
 
   ios-unsigned:
+    needs: macos
+    if: always()
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
