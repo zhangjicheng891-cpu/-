@@ -25,3 +25,5 @@ blender --background --python scripts/blender/build_assets.py
 ```
 
 把自制或从 Fab / Sketchfab / UE5 导出的同名 `.glb` 放进 `public/models/` 即可替换对应英雄资产。详见 `public/models/README.md`。
+
+Android / iOS / Windows / macOS 打包、GitHub Actions 下载与签名说明见 [`PACKAGING.md`](PACKAGING.md)。

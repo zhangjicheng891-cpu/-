@@ -1,0 +1,114 @@
+name: Build Apps
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - name: Verify hero GLB assets
+        run: |
+          count=$(find dist/models -name '*.glb' | wc -l)
+          echo "glb count=$count"
+          test "$count" -ge 11
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-web
+          path: dist
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shenlan-piaoliu-android-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shenlan-piaoliu-windows
+          path: release/*.exe
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx electron-builder --mac --publish never -c.mac.identity=null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shenlan-piaoliu-macos
+          path: |
+            release/*.dmg
+            release/*.zip
+
+  ios-unsigned:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Unsigned iOS Release build
+        run: |
+          if [ -d ios/App/App.xcworkspace ]; then
+            xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO -derivedDataPath build/ios
+          else
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO -derivedDataPath build/ios
+          fi
+          APP_PATH=$(find build/ios/Build/Products/Release-iphoneos -name '*.app' | head -n 1)
+          test -n "$APP_PATH"
+          mkdir -p release
+          ditto -c -k --keepParent "$APP_PATH" release/shenlan-piaoliu-ios-unsigned.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shenlan-piaoliu-ios-unsigned.zip
+          path: release/shenlan-piaoliu-ios-unsigned.zip

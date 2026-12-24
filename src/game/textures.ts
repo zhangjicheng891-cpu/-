@@ -292,35 +292,132 @@ function makeBubble(): THREE.CanvasTexture {
   const size = 64
   const { c, g } = canvas(size)
   g.clearRect(0, 0, size, size)
-  const grd = g.createRadialGradient(26, 24, 1, 32, 32, 22)
-  grd.addColorStop(0, 'rgba(255,255,255,0.95)')
-  grd.addColorStop(0.18, 'rgba(210,245,255,0.55)')
-  grd.addColorStop(0.42, 'rgba(170,230,245,0.16)')
-  grd.addColorStop(0.72, 'rgba(190,240,255,0.05)')
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 30)
+  grd.addColorStop(0, 'rgba(255,255,255,0.72)')
+  grd.addColorStop(0.22, 'rgba(214,244,255,0.28)')
+  grd.addColorStop(0.55, 'rgba(180,230,245,0.08)')
   grd.addColorStop(1, 'rgba(255,255,255,0)')
   g.fillStyle = grd
+  g.fillRect(0, 0, size, size)
+  g.fillStyle = 'rgba(255,255,255,0.35)'
   g.beginPath()
-  g.arc(32, 32, 22, 0, Math.PI * 2)
-  g.fill()
-  g.fillStyle = 'rgba(255,255,255,0.85)'
-  g.beginPath()
-  g.ellipse(24, 23, 4.2, 2.4, -0.55, 0, Math.PI * 2)
+  g.ellipse(25, 24, 3.2, 1.8, -0.55, 0, Math.PI * 2)
   g.fill()
   return spriteTex(c)
+}
+
+export function makeConsoleScreen(kind: 'radar' | 'vitals'): THREE.CanvasTexture {
+  const w = 512
+  const h = 320
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const g = c.getContext('2d')
+  if (!g) throw new Error('canvas 2d unavailable')
+  g.fillStyle = '#03141c'
+  g.fillRect(0, 0, w, h)
+  g.strokeStyle = 'rgba(62, 224, 234, 0.18)'
+  g.lineWidth = 1
+  for (let x = 16; x < w; x += 32) {
+    g.beginPath()
+    g.moveTo(x, 0)
+    g.lineTo(x, h)
+    g.stroke()
+  }
+  for (let y = 16; y < h; y += 32) {
+    g.beginPath()
+    g.moveTo(0, y)
+    g.lineTo(w, y)
+    g.stroke()
+  }
+  if (kind === 'radar') {
+    const cx = 168
+    const cy = 168
+    g.strokeStyle = 'rgba(62, 224, 234, 0.85)'
+    g.lineWidth = 2
+    for (const r of [36, 72, 108]) {
+      g.beginPath()
+      g.arc(cx, cy, r, 0, Math.PI * 2)
+      g.stroke()
+    }
+    g.beginPath()
+    g.moveTo(cx - 118, cy)
+    g.lineTo(cx + 118, cy)
+    g.moveTo(cx, cy - 118)
+    g.lineTo(cx, cy + 118)
+    g.stroke()
+    g.fillStyle = 'rgba(62, 224, 234, 0.16)'
+    g.beginPath()
+    g.moveTo(cx, cy)
+    g.arc(cx, cy, 108, -0.7, 0.15)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#6dffb0'
+    g.beginPath()
+    g.arc(cx + 46, cy - 28, 5, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#f0c36a'
+    g.beginPath()
+    g.arc(cx - 38, cy + 52, 4, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = '#9ef6ff'
+    g.font = '700 22px sans-serif'
+    g.fillText('声呐阵列', 312, 58)
+    g.font = '16px sans-serif'
+    g.fillStyle = '#9ec4d0'
+    g.fillText('接触  2', 312, 98)
+    g.fillText('方位  037°', 312, 126)
+    g.fillText('深度  12 m', 312, 154)
+    g.fillText('信标  锁定', 312, 182)
+    g.fillStyle = '#3ee0ea'
+    g.fillRect(312, 214, 160, 10)
+    g.fillStyle = 'rgba(62,224,234,0.25)'
+    g.fillRect(312, 236, 160, 10)
+    g.fillRect(312, 258, 118, 10)
+  } else {
+    g.fillStyle = '#9ef6ff'
+    g.font = '700 22px sans-serif'
+    g.fillText('生命维持', 28, 48)
+    const rows: [string, string, string][] = [
+      ['O₂ 储备', '86%', '#3ee0ea'],
+      ['舱压', '1.02 atm', '#6dffb0'],
+      ['心率', '74 bpm', '#ff7b7b'],
+      ['核心温度', '36.6 °C', '#f0c36a'],
+    ]
+    rows.forEach((row, i) => {
+      const y = 92 + i * 50
+      g.fillStyle = '#9ec4d0'
+      g.font = '16px sans-serif'
+      g.fillText(row[0], 28, y)
+      g.fillStyle = row[2]
+      g.font = '700 20px sans-serif'
+      g.fillText(row[1], 28, y + 24)
+      g.fillStyle = 'rgba(255,255,255,0.08)'
+      g.fillRect(220, y + 8, 250, 12)
+      g.fillStyle = row[2]
+      g.fillRect(220, y + 8, 90 + i * 28, 12)
+    })
+  }
+  g.strokeStyle = 'rgba(158, 246, 255, 0.55)'
+  g.lineWidth = 6
+  g.strokeRect(3, 3, w - 6, h - 6)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.needsUpdate = true
+  return tex
 }
 
 function makeDroplet(): THREE.CanvasTexture {
   const size = 256
   const { c, g } = canvas(size)
   g.clearRect(0, 0, size, size)
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 10; i++) {
     const x = hash2(i, 2.2) * size
     const y = hash2(i, 7.7) * size
-    const r = 8 + hash2(i, 4.1) * 22
-    const grd = g.createRadialGradient(x, y, 1, x, y, r)
-    grd.addColorStop(0, 'rgba(210,240,255,0.0)')
-    grd.addColorStop(0.55, 'rgba(180,230,245,0.18)')
-    grd.addColorStop(0.82, 'rgba(255,255,255,0.35)')
+    const r = 3 + hash2(i, 4.1) * 7
+    const grd = g.createRadialGradient(x, y, 0, x, y, r)
+    grd.addColorStop(0, 'rgba(210,240,255,0.16)')
+    grd.addColorStop(0.55, 'rgba(180,230,245,0.06)')
     grd.addColorStop(1, 'rgba(255,255,255,0)')
     g.fillStyle = grd
     g.beginPath()
@@ -338,7 +435,7 @@ export function createTextureLibrary(): TextureLibrary {
     hull: makeHull(),
     kelp: makeKelp(),
     bubble: makeBubble(),
-    plankton: radialSprite('rgba(220,245,255,0.95)', 'rgba(160,220,230,0.35)'),
+    plankton: radialSprite('rgba(220,245,255,0.55)', 'rgba(160,220,230,0.16)'),
     smoke: radialSprite('rgba(40,32,28,0.7)', 'rgba(30,24,22,0.28)', 128),
     glow: radialSprite('rgba(255,255,255,1)', 'rgba(255,220,140,0.45)'),
     droplet: makeDroplet(),

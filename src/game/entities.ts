@@ -246,17 +246,17 @@ export class Entities {
   }
 
   private spawnScans(): void {
-    const extras: { id: string; x: number; z: number; yOff: number }[] = [
-      { id: 'brainCoral', x: 18, z: 12, yOff: 1 },
-      { id: 'tableCoral', x: -22, z: 16, yOff: 0.8 },
-      { id: 'lifepod', x: 0, z: 0, yOff: 1.2 },
-      { id: 'vent', x: 168, z: 22, yOff: 2 },
+    const extras: { id: string; x: number; z: number; yOff: number; label: string }[] = [
+      { id: 'brainCoral', x: 18, z: 12, yOff: 1, label: '脑珊瑚' },
+      { id: 'tableCoral', x: -22, z: 16, yOff: 0.8, label: '桌面珊瑚' },
+      { id: 'lifepod', x: 0, z: 0, yOff: 1.2, label: '救生舱' },
+      { id: 'vent', x: 168, z: 22, yOff: 2, label: '热泉喷口' },
     ]
     for (const e of extras) {
       this.interactables.push({
         id: `scan-${e.id}`,
         kind: 'scan',
-        label: '扫描',
+        label: e.label,
         position: new THREE.Vector3(e.x, terrainHeight(e.x, e.z) + e.yOff, e.z),
         radius: 8,
         scanId: e.id,
