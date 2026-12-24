@@ -19,8 +19,11 @@ blender --version
 From the repository root:
 
 ```bash
+python3 scripts/blender/textures_pbr.py
 blender --background --python scripts/blender/build_assets.py
 ```
+
+`textures_pbr.py` bakes embedded PBR maps (albedo / normal / roughness / metallic / emissive) with NumPy + Pillow. Blender then packs those images into each `.glb`.
 
 The entrypoint writes files into `public/models/`:
 

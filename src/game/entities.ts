@@ -72,8 +72,8 @@ export class Entities {
         it.mesh.visible = true
       }
     }
-    for (let i = 0; i < this.world.glowFishState.length; i++) this.world.glowFishState[i].s = randRange(1.5, 2.2)
-    for (let i = 0; i < this.world.saltFishState.length; i++) this.world.saltFishState[i].s = randRange(1.4, 2.0)
+    for (let i = 0; i < this.world.glowFishState.length; i++) this.world.glowFishState[i].s = randRange(1.6, 2.3)
+    for (let i = 0; i < this.world.saltFishState.length; i++) this.world.saltFishState[i].s = randRange(1.5, 2.15)
   }
 
   update(dt: number, player: THREE.Vector3, inside: boolean): { hit: number; roar: number } {

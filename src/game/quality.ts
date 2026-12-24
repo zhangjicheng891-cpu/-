@@ -55,28 +55,28 @@ export function settingsFor(tier: QualityTier): QualitySettings {
       tier,
       dpr: Math.min(window.devicePixelRatio, 1.25),
       bloom: true,
-      bloomStrength: 0.2,
-      bloomRadius: 0.38,
-      bloomThreshold: 0.88,
+      bloomStrength: 0.16,
+      bloomRadius: 0.32,
+      bloomThreshold: 0.94,
       particleScale: 0.7,
       shadows: true,
       composer: true,
       godRays: 8,
-      kelpLeaves: 12,
+      kelpLeaves: 14,
     }
   }
   return {
     tier: 'high',
     dpr: Math.min(window.devicePixelRatio, 1.6),
     bloom: true,
-    bloomStrength: 0.18,
-    bloomRadius: 0.36,
-    bloomThreshold: 0.9,
+    bloomStrength: 0.14,
+    bloomRadius: 0.3,
+    bloomThreshold: 0.96,
     particleScale: 1,
     shadows: true,
     composer: true,
     godRays: 12,
-    kelpLeaves: 18,
+    kelpLeaves: 22,
   }
 }
 

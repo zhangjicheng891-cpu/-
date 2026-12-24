@@ -20,7 +20,7 @@ export interface TextureLibrary {
   droplet: THREE.CanvasTexture
 }
 
-const SIZE = 512
+const SIZE = 1024
 
 function canvas(size = SIZE): { c: HTMLCanvasElement; g: CanvasRenderingContext2D } {
   const c = document.createElement('canvas')
@@ -36,7 +36,10 @@ function wrapTex(c: HTMLCanvasElement, srgb: boolean, repeat = 1): THREE.CanvasT
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
   tex.repeat.set(repeat, repeat)
-  tex.anisotropy = 8
+  tex.anisotropy = 16
+  tex.generateMipmaps = true
+  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.magFilter = THREE.LinearFilter
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace
   tex.needsUpdate = true
   return tex
@@ -100,16 +103,17 @@ function makeSand(): PbrSet {
     for (let x = 0; x < size; x++) {
       const u = x / size
       const v = y / size
-      const ripple = Math.sin((u * 18 + fbm(u * 6, v * 6, 3) * 2.4) * Math.PI * 2) * 0.5 + 0.5
-      const grain = fbm(u * 42, v * 42, 4)
-      const pebble = hash2(Math.floor(u * 28), Math.floor(v * 28))
-      const n = fbm(u * 9.5, v * 9.5, 5)
-      const h = ripple * 0.42 + grain * 0.28 + n * 0.3 + (pebble > 0.82 ? 0.22 : 0)
+      const ripple = Math.sin((u * 22 + fbm(u * 5.5, v * 5.5, 4) * 2.8) * Math.PI * 2) * 0.5 + 0.5
+      const grain = fbm(u * 64, v * 64, 5)
+      const pebbleN = fbm(u * 18, v * 18, 3)
+      const pebble = pebbleN > 0.62 ? (pebbleN - 0.62) * 1.8 : 0
+      const n = fbm(u * 8.5, v * 8.5, 6)
+      const h = ripple * 0.38 + grain * 0.22 + n * 0.28 + pebble * 0.28
       height[y * size + x] = h
-      const warm = 0.62 + n * 0.16 + ripple * 0.08
-      const r = saturate(warm + grain * 0.08)
-      const gg = saturate(0.54 + n * 0.12 + ripple * 0.05)
-      const b = saturate(0.34 + grain * 0.08)
+      const warm = 0.64 + n * 0.14 + ripple * 0.07
+      const r = saturate(warm + grain * 0.06 + pebble * 0.08)
+      const gg = saturate(0.55 + n * 0.11 + ripple * 0.05 + pebble * 0.04)
+      const b = saturate(0.36 + grain * 0.07 + pebble * 0.02)
       const i = (y * size + x) * 4
       img.data[i] = Math.round(r * 255)
       img.data[i + 1] = Math.round(gg * 255)

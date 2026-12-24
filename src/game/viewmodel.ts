@@ -81,9 +81,9 @@ export class Viewmodel {
     }
 
     this.group.add(this.beam)
-    this.group.position.set(0.28, -0.24, -0.58)
+    this.group.position.set(0.26, -0.22, -0.5)
     this.group.rotation.set(0.04, 0.1, 0.02)
-    this.group.scale.setScalar(this.usedGlb ? 1 : 0.85)
+    this.group.scale.setScalar(this.usedGlb ? 1.18 : 0.85)
     camera.add(this.group)
   }
 
@@ -93,7 +93,7 @@ export class Viewmodel {
     this.bob = THREE.MathUtils.lerp(this.bob, targetBob, 1 - Math.exp(-dt * 4))
     this.swayX = THREE.MathUtils.lerp(this.swayX, Math.sin(opts.time * 1.6) * 0.012 * this.bob, 0.12)
     this.swayY = THREE.MathUtils.lerp(this.swayY, Math.cos(opts.time * 1.9) * 0.01 * this.bob, 0.12)
-    this.group.position.set(0.28 + this.swayX, -0.24 + this.swayY + Math.sin(opts.time * 2.2) * 0.006 * this.bob, -0.58)
+    this.group.position.set(0.26 + this.swayX, -0.22 + this.swayY + Math.sin(opts.time * 2.2) * 0.006 * this.bob, -0.5)
     this.beamMat.uniforms.uTime.value = opts.time
     const opacity = this.beamMat.uniforms.uOpacity
     opacity.value = THREE.MathUtils.lerp(opacity.value, opts.scanning ? 0.42 : 0, 1 - Math.exp(-dt * 8))

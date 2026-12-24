@@ -587,6 +587,10 @@ export class Game {
         quality: this.quality,
         assets: this.world.assets?.records ?? [],
         scannerGlb: this.world.viewmodel.usedGlb,
+        leviathan: (() => {
+          const p = this.entities.predators.find((pred) => pred.kind === 'leviathan')
+          return p ? { x: p.mesh.position.x, y: p.mesh.position.y, z: p.mesh.position.z } : null
+        })(),
       }),
       look: (yaw: number, pitch: number) => {
         this.player.yaw = yaw
@@ -606,6 +610,7 @@ export class Game {
         this.syncTouchMode()
       },
       place: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
+        this.player.insidePod = false
         this.player.pos.set(x, y, z)
         this.player.yaw = yaw
         this.player.pitch = pitch

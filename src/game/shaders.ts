@@ -86,7 +86,9 @@ void main() {
   float horizonFade = smoothstep(-0.08, 0.18, vDir.y);
   vec3 under = mix(uFogColor * 0.72, uFogColor * 1.15, clamp(vDir.y, 0.0, 1.0));
   col = mix(col, under, uUnderwater);
-  col = mix(uFogColor, col, mix(1.0, horizonFade, uUnderwater));
+  float underHorizon = 1.0 - smoothstep(-0.02, 0.16, vDir.y);
+  col = mix(col, uFogColor, uUnderwater * underHorizon);
+  col = mix(uFogColor, col, mix(1.0, horizonFade, uUnderwater * 0.35));
   gl_FragColor = vec4(col, 1.0);
 }
 `
@@ -176,17 +178,22 @@ void main() {
     float ripple = sin(vWorld.x * 0.55 + uTime * 1.6) * sin(vWorld.z * 0.48 - uTime * 1.3);
     skyWin += vec3(0.12, 0.22, 0.18) * ripple * snell;
     vec3 tir = mix(uFogColor * 0.55, uDeepColor * 0.45, 0.45 + fres * 0.3);
-    col = mix(tir, skyWin, snell);
+    col = mix(uFogColor, skyWin, snell);
     float spec = pow(max(dot(reflect(-sunDir, N), V), 0.0), 64.0);
     col += vec3(0.9, 0.97, 1.0) * spec * 0.35 * snell;
-    alpha = mix(0.96, 0.72, snell);
-    alpha = mix(alpha, 1.0, fog);
+    alpha = mix(0.18, 0.78, snell);
+    alpha = mix(alpha, 1.0, fog * 0.35);
   }
 
   col *= mix(1.0, 0.26, uNight);
-  float horizon = 1.0 - smoothstep(0.0, 0.22, abs(viewDir.y));
-  col = mix(col, uFogColor, clamp(fog + horizon * 0.92, 0.0, 1.0));
-  alpha = mix(alpha, 1.0, clamp(fog + horizon, 0.0, 1.0));
+  float horizon = 1.0 - smoothstep(0.0, 0.34, abs(viewDir.y));
+  float distFade = 1.0 - exp(-uFogDensity * dist * 1.35);
+  col = mix(col, uFogColor, clamp(distFade + horizon, 0.0, 1.0));
+  if (underwater) {
+    alpha *= 1.0 - horizon;
+    col = mix(col, uFogColor, horizon);
+  }
+  alpha = mix(alpha, underwater ? 0.0 : 1.0, clamp(distFade, 0.0, 1.0));
   gl_FragColor = vec4(col, alpha);
 }
 `
@@ -239,13 +246,16 @@ void main() {
   vec2 uvRockY = vWorld.xz * 0.055;
   vec2 uvRockZ = vWorld.xy * 0.055;
   vec3 sand = texture2D(uSandMap, uvSand).rgb;
+  vec3 sandB = texture2D(uSandMap, uvSand * 2.35 + vec2(0.17, 0.09)).rgb;
+  sand = mix(sand, sandB, 0.28);
   vec3 rock = texture2D(uRockMap, uvRockX).rgb * blend.x
     + texture2D(uRockMap, uvRockY).rgb * blend.y
     + texture2D(uRockMap, uvRockZ).rgb * blend.z;
-  float grain = fract(sin(dot(vWorld.xz, vec2(12.9898, 78.233))) * 43758.5453);
-  rock *= 0.92 + grain * 0.12;
-  vec3 albedo = mix(rock, sand, smoothstep(0.32, 0.78, slope));
-  albedo *= vColor * 1.15;
+  float moss = smoothstep(0.18, 0.55, 1.0 - slope) * 0.35;
+  rock = mix(rock, rock * vec3(0.72, 0.86, 0.7), moss);
+  vec3 albedo = mix(rock, sand, smoothstep(0.28, 0.82, slope));
+  float crevice = pow(1.0 - slope, 1.6) * 0.28;
+  albedo *= vColor * 1.12 * (1.0 - crevice);
 
   vec3 nSand = unpackNormal(uSandNormal, uvSand);
   vec3 nRock = unpackNormal(uRockNormal, uvRockX) * blend.x
@@ -471,7 +481,7 @@ void main() {
   float o2Pulse = 0.5 + 0.5 * sin(uTime * 4.2);
   col = mix(col, vec3(0.15, 0.45, 0.7), uLowO2 * o2Pulse * smoothstep(0.35, 0.95, r) * 0.45);
   float crushPulse = 0.5 + 0.5 * sin(uTime * 2.6);
-  col = mix(col, vec3(0.55, 0.05, 0.06), uCrush * crushPulse * smoothstep(0.3, 0.98, r) * 0.28);
+  col = mix(col, vec3(0.55, 0.05, 0.06), uCrush * crushPulse * smoothstep(0.55, 0.98, r) * 0.16);
 
   float drop = texture2D(uDropletMap, uv * 1.4 + vec2(uTime * 0.01, -uTime * 0.02)).r;
   col += vec3(0.08, 0.12, 0.14) * drop * uDroplet;

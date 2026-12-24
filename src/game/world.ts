@@ -35,8 +35,11 @@ import {
   createPlateCoralGeometry,
   createRockGeometry,
   createSeaFanGeometry,
+  createSeagrassGeometry,
   createSeedClusterGeometry,
   createStaghornGeometry,
+  createTableCoralGeometry,
+  createTubeSpongeGeometry,
   createTubeWormGeometry,
   createVentGeometry,
   createInterior,
@@ -107,7 +110,7 @@ export class World {
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 0.98
+    this.renderer.toneMappingExposure = 1.05
     this.renderer.shadowMap.enabled = this.quality.shadows
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
@@ -291,8 +294,8 @@ export class World {
   updateTitleCamera(time: number): void {
     const t = time * 0.045
     this.camera.up.set(0, 1, 0)
-    this.camera.position.set(11.8 + Math.sin(t) * 0.9, -1.55 + Math.sin(t * 1.4) * 0.12, 9.6 + Math.cos(t * 0.7) * 0.6)
-    this.camera.lookAt(3.4, 0.55, 1.1)
+    this.camera.position.set(8.6 + Math.sin(t) * 0.45, -2.35 + Math.sin(t * 1.4) * 0.08, 7.4 + Math.cos(t * 0.7) * 0.35)
+    this.camera.lookAt(1.4, 0.15, 1.1)
     this.viewmodel.group.visible = false
   }
 
@@ -426,7 +429,7 @@ export class World {
         uSunDir: this.uniforms.sunDir,
         uFogColor: this.uniforms.fogColor,
         uFogDensity: this.uniforms.fogDensity,
-        uCaustic: { value: 0.68 },
+        uCaustic: { value: 0.32 },
         uNight: this.uniforms.night,
         uSandMap: { value: this.textures.sand.map },
         uSandNormal: { value: this.textures.sand.normalMap },
@@ -459,7 +462,7 @@ export class World {
       side: THREE.DoubleSide,
       depthWrite: false,
     })
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600, 140, 140), mat)
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(2800, 2800, 160, 160), mat)
     water.rotation.x = -Math.PI / 2
     water.position.y = 0
     this.scene.add(water)
@@ -474,16 +477,24 @@ export class World {
         if (!mesh.isMesh) return
         mesh.castShadow = true
         mesh.receiveShadow = true
-        const hullName = /^(Hull|Pontoon|Antenna)/.test(mesh.name)
-        if (!hullName) return
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
         for (const mat of mats) {
           const std = mat as THREE.MeshStandardMaterial
           if (!std?.isMeshStandardMaterial) continue
-          std.transparent = false
-          std.opacity = 1
-          std.depthWrite = true
-          std.side = THREE.FrontSide
+          const glassLike = /glass|viewport/i.test(std.name) || /viewport|glass/i.test(mesh.name)
+          if (glassLike) {
+            std.transparent = false
+            std.opacity = 1
+            std.depthWrite = true
+            std.side = THREE.FrontSide
+            std.metalness = Math.max(std.metalness, 0.82)
+            std.roughness = Math.min(std.roughness, 0.08)
+          } else {
+            std.transparent = false
+            std.opacity = 1
+            std.depthWrite = true
+            std.side = THREE.FrontSide
+          }
           std.needsUpdate = true
         }
       })
@@ -502,6 +513,8 @@ export class World {
     }
     this.pod.position.set(0, 0.42, 0)
     this.scene.add(this.pod)
+
+    // Waterline foam is drawn by the water shader; a hard ring read as a toy halo.
   }
 
   private buildInterior(): void {
@@ -602,9 +615,11 @@ export class World {
 
   private buildFlora(): void {
     const dummy = new THREE.Object3D()
-    const brains = new THREE.InstancedMesh(createBrainCoralGeometry(), this.coralMat(0xff8a72), 180)
-    const plates = new THREE.InstancedMesh(createPlateCoralGeometry(), this.coralMat(0xf0c070, 0xffaa55, 0.12), 110)
-    const horns = new THREE.InstancedMesh(createStaghornGeometry(), this.coralMat(0xffb08a), 140)
+    const brains = new THREE.InstancedMesh(createBrainCoralGeometry(), this.coralMat(0xff8a72), 220)
+    const plates = new THREE.InstancedMesh(createPlateCoralGeometry(), this.coralMat(0xf0c070, 0xffaa55, 0.12), 80)
+    const tables = new THREE.InstancedMesh(createTableCoralGeometry(), this.coralMat(0xffc090, 0xffaa66, 0.08), 140)
+    const horns = new THREE.InstancedMesh(createStaghornGeometry(), this.coralMat(0xffb08a), 200)
+    const sponges = new THREE.InstancedMesh(createTubeSpongeGeometry(), this.coralMat(0xff7a58, 0xff5522, 0.1), 90)
     const fans = new THREE.InstancedMesh(
       createSeaFanGeometry(),
       new THREE.MeshStandardMaterial({
@@ -614,64 +629,95 @@ export class World {
         emissive: 0x661828,
         emissiveIntensity: 0.15,
       }),
-      70,
+      90,
     )
-    const anemones = new THREE.InstancedMesh(createAnemoneGeometry(), this.coralMat(0xff88aa, 0xff6688, 0.25), 60)
-    const rocks = new THREE.InstancedMesh(createRockGeometry(2), this.rockMat(), 90)
-    brains.castShadow = plates.castShadow = horns.castShadow = rocks.castShadow = true
+    const anemones = new THREE.InstancedMesh(createAnemoneGeometry(), this.coralMat(0xff88aa, 0xff6688, 0.25), 90)
+    const rocks = new THREE.InstancedMesh(createRockGeometry(2), this.rockMat(), 120)
+    const grass = new THREE.InstancedMesh(
+      createSeagrassGeometry(),
+      new THREE.MeshStandardMaterial({ color: 0x3cb86a, roughness: 0.62, side: THREE.DoubleSide, emissive: 0x145028, emissiveIntensity: 0.12 }),
+      900,
+    )
+    brains.castShadow = plates.castShadow = horns.castShadow = rocks.castShadow = tables.castShadow = true
 
     let bi = 0
     let pi = 0
+    let ti = 0
     let hi = 0
+    let si = 0
     let fi = 0
     let ai = 0
     let ri = 0
-    for (let i = 0; i < 1400; i++) {
+    let grassI = 0
+    for (let i = 0; i < 2600; i++) {
       const x = randRange(-72, 72)
       const z = randRange(-72, 72)
       const r = Math.hypot(x, z)
-      if (r > 74 || r < 7) continue
+      if (r > 74 || r < 6) continue
       const y = terrainHeight(x, z)
       if (biomeAt(x, z, y) !== 'shallows') continue
       dummy.position.set(x, y, z)
       dummy.rotation.set(randRange(-0.15, 0.15), randRange(0, Math.PI * 2), randRange(-0.15, 0.15))
       const roll = Math.random()
-      if (roll < 0.22 && bi < 180) {
+      if (roll < 0.16 && bi < 220) {
         dummy.position.y = y + 0.35
-        dummy.scale.setScalar(randRange(0.55, 1.45))
+        dummy.scale.setScalar(randRange(0.9, 2.1))
         dummy.updateMatrix()
         brains.setMatrixAt(bi++, dummy.matrix)
-      } else if (roll < 0.38 && pi < 110) {
+      } else if (roll < 0.24 && pi < 80) {
         dummy.position.y = y + 0.45
         dummy.scale.set(randRange(0.7, 1.4), 1, randRange(0.7, 1.4))
         dummy.updateMatrix()
         plates.setMatrixAt(pi++, dummy.matrix)
-      } else if (roll < 0.58 && hi < 140) {
-        dummy.scale.setScalar(randRange(0.8, 1.6))
+      } else if (roll < 0.38 && ti < 140) {
+        dummy.position.y = y + 0.1
+        dummy.scale.setScalar(randRange(1.15, 2.05))
+        dummy.updateMatrix()
+        tables.setMatrixAt(ti++, dummy.matrix)
+      } else if (roll < 0.54 && hi < 200) {
+        dummy.scale.setScalar(randRange(1.1, 2.2))
         dummy.updateMatrix()
         horns.setMatrixAt(hi++, dummy.matrix)
-      } else if (roll < 0.7 && fi < 70) {
+      } else if (roll < 0.62 && si < 90) {
+        dummy.scale.setScalar(randRange(0.8, 1.5))
+        dummy.updateMatrix()
+        sponges.setMatrixAt(si++, dummy.matrix)
+      } else if (roll < 0.7 && fi < 90) {
         dummy.scale.setScalar(randRange(0.8, 1.5))
         dummy.updateMatrix()
         fans.setMatrixAt(fi++, dummy.matrix)
-      } else if (roll < 0.8 && ai < 60) {
+      } else if (roll < 0.78 && ai < 90) {
         dummy.scale.setScalar(randRange(0.8, 1.4))
         dummy.updateMatrix()
         anemones.setMatrixAt(ai++, dummy.matrix)
-      } else if (ri < 90) {
+      } else if (ri < 120) {
         dummy.position.y = y + 0.2
-        dummy.scale.set(randRange(0.8, 2.2), randRange(0.5, 1.3), randRange(0.8, 2.2))
+        dummy.scale.set(randRange(0.8, 2.4), randRange(0.5, 1.5), randRange(0.8, 2.4))
         dummy.updateMatrix()
         rocks.setMatrixAt(ri++, dummy.matrix)
       }
     }
+    for (let i = 0; i < 1600 && grassI < 900; i++) {
+      const x = randRange(-68, 68)
+      const z = randRange(-68, 68)
+      if (Math.hypot(x, z) < 5.5 || Math.hypot(x, z) > 70) continue
+      const y = terrainHeight(x, z)
+      dummy.position.set(x, y, z)
+      dummy.rotation.set(randRange(-0.12, 0.12), randRange(0, Math.PI * 2), randRange(-0.1, 0.1))
+      dummy.scale.set(randRange(1.1, 1.8), randRange(1.2, 2.2), randRange(1.1, 1.8))
+      dummy.updateMatrix()
+      grass.setMatrixAt(grassI++, dummy.matrix)
+    }
     brains.count = bi
     plates.count = pi
+    tables.count = ti
     horns.count = hi
+    sponges.count = si
     fans.count = fi
     anemones.count = ai
     rocks.count = ri
-    this.scene.add(brains, plates, horns, fans, anemones, rocks)
+    grass.count = grassI
+    this.scene.add(brains, plates, tables, horns, sponges, fans, anemones, rocks, grass)
 
     const archMat = this.coralMat(0xe09078)
     const heroArch = new THREE.Mesh(createArchGeometry(), archMat)
@@ -691,7 +737,7 @@ export class World {
     }
 
     const kelpGeo = createKelpStalkGeometry()
-    const phases = new Float32Array(320)
+    const phases = new Float32Array(480)
     const kelpMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: this.uniforms.time,
@@ -709,7 +755,7 @@ export class World {
       fragmentShader: KELP_FRAG,
       side: THREE.DoubleSide,
     })
-    const kelp = new THREE.InstancedMesh(kelpGeo, kelpMat, 320)
+    const kelp = new THREE.InstancedMesh(kelpGeo, kelpMat, 480)
     const leafMat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: this.uniforms.time,
@@ -730,10 +776,10 @@ export class World {
       depthWrite: false,
     })
     const leavesPer = this.quality.kelpLeaves
-    const leaves = new THREE.InstancedMesh(createKelpLeafGeometry(), leafMat, 320 * leavesPer)
-    const leafPhases = new Float32Array(320 * leavesPer)
+    const leaves = new THREE.InstancedMesh(createKelpLeafGeometry(), leafMat, 480 * leavesPer)
+    const leafPhases = new Float32Array(480 * leavesPer)
     let ki = 0
-    for (let i = 0; i < 900 && ki < 320; i++) {
+    for (let i = 0; i < 1400 && ki < 480; i++) {
       const x = randRange(-150, 150)
       const z = randRange(-150, 150)
       const r = Math.hypot(x, z)
@@ -741,7 +787,7 @@ export class World {
       const y = terrainHeight(x, z)
       dummy.position.set(x, y, z)
       dummy.rotation.set(0, randRange(0, Math.PI * 2), 0)
-      dummy.scale.set(1, randRange(9, 16), 1)
+      dummy.scale.set(1, randRange(12, 22), 1)
       dummy.updateMatrix()
       kelp.setMatrixAt(ki, dummy.matrix)
       phases[ki] = Math.random() * Math.PI * 2
@@ -1016,16 +1062,16 @@ export class World {
 
   private buildTrenchProps(): void {
     const dummy = new THREE.Object3D()
-    const pillars = new THREE.InstancedMesh(createPillarGeometry(), this.rockMat(), 28)
+    const pillars = new THREE.InstancedMesh(createPillarGeometry(), this.rockMat(), 56)
     let pi = 0
-    for (let i = 0; i < 80 && pi < 28; i++) {
+    for (let i = 0; i < 160 && pi < 56; i++) {
       const x = randRange(-200, 200)
       const z = randRange(-200, 200)
       if (Math.hypot(x, z) < 150) continue
       const y = terrainHeight(x, z)
-      dummy.position.set(x, y + 6, z)
+      dummy.position.set(x, y + 8, z)
       dummy.rotation.set(randRange(-0.08, 0.08), randRange(0, 6), randRange(-0.08, 0.08))
-      dummy.scale.set(randRange(0.7, 1.4), randRange(0.7, 1.5), randRange(0.7, 1.4))
+      dummy.scale.set(randRange(0.85, 1.7), randRange(1.0, 2.1), randRange(0.85, 1.7))
       dummy.updateMatrix()
       pillars.setMatrixAt(pi++, dummy.matrix)
     }
@@ -1111,9 +1157,9 @@ export class World {
   private buildFishSchools(): void {
     const glowGeo = createFishGeometry('glow')
     const saltGeo = createFishGeometry('salt')
-    this.glowFish = new THREE.InstancedMesh(glowGeo, this.makeFishMaterial(0x7ef0ff, 0x2299aa, 0.85), 42)
-    this.saltFish = new THREE.InstancedMesh(saltGeo, this.makeFishMaterial(0xf0d48a, 0x665522, 0.28), 26)
-    for (let i = 0; i < 42; i++) {
+    this.glowFish = new THREE.InstancedMesh(glowGeo, this.makeFishMaterial(0x2ad4ff, 0x0a6a88, 0.22), 64)
+    this.saltFish = new THREE.InstancedMesh(saltGeo, this.makeFishMaterial(0xff9a2e, 0x662200, 0.08), 40)
+    for (let i = 0; i < 64; i++) {
       const a = Math.random() * Math.PI * 2
       const r = 12 + Math.random() * 40
       this.glowFishState.push({
@@ -1121,10 +1167,10 @@ export class World {
         y: terrainHeight(Math.cos(a) * r, Math.sin(a) * r) + 2.2,
         z: Math.sin(a) * r,
         a,
-        s: randRange(1.5, 2.2),
+        s: randRange(1.6, 2.3),
       })
     }
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 40; i++) {
       const a = Math.random() * Math.PI * 2
       const r = 16 + Math.random() * 36
       this.saltFishState.push({
@@ -1132,7 +1178,7 @@ export class World {
         y: terrainHeight(Math.cos(a) * r, Math.sin(a) * r) + 1.8,
         z: Math.sin(a) * r,
         a,
-        s: randRange(1.4, 2.0),
+        s: randRange(1.5, 2.15),
       })
     }
     this.scene.add(this.glowFish, this.saltFish)

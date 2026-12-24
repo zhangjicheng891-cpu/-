@@ -1,6 +1,6 @@
 # Hero `.glb` drop-in folder
 
-The game loads these files through `src/game/assets.ts` with Three.js `GLTFLoader`.
+The game loads these files through `src/game/assets.ts` with Three.js `GLTFLoader`. Bundled hero files embed PBR maps (`baseColor`, `normal`, metallic-roughness, optional emissive).
 
 Vite `base` is `./`, so URLs resolve from `import.meta.env.BASE_URL`. That keeps subpath hosts, Capacitor, and Electron `file://` builds working.
 

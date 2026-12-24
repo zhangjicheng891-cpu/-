@@ -2,7 +2,7 @@ import { fbm, lerp, smoothstep } from './math.ts'
 
 export const WORLD_SIZE = 520
 export const WORLD_HALF = WORLD_SIZE / 2
-export const GRID = 256
+export const GRID = 384
 export const PLAY_RADIUS = 232
 export const WATER_Y = 0
 
@@ -27,7 +27,10 @@ export function terrainHeight(x: number, z: number): number {
 
   let h: number
   if (r < 78) {
-    h = -11.5 - n * 5.2 - n2 * 1.8
+    const terrace = Math.round((-11.5 - n * 4.4) * 1.6) / 1.6
+    const valley = Math.sin(x * 0.045 + n * 2.2) * Math.cos(z * 0.038 - n2) * 1.6
+    const shelf = Math.max(0, 1 - Math.hypot(x - 8, z - 10) / 22) * 1.8
+    h = terrace - n2 * 1.4 + valley - shelf
   } else if (r < 148) {
     const t = (r - 78) / 70
     h = lerp(-15, -40, t) - n * 7 - n2 * 2.4
@@ -35,10 +38,11 @@ export function terrainHeight(x: number, z: number): number {
     const t = (r - 148) / 60
     h = lerp(-42, -92, t) - n * 9 - ridge * 4
     const trench = Math.exp(-((z - 18) * (z - 18)) / 920) * smoothstep(150, 188, r)
-    h -= trench * 18
-    const wall = smoothstep(10, 26, Math.abs(z - 18)) * trench
-    h += wall * 16
-    h += fbm(x * 0.11, z * 0.11, 3) * 3.4 * trench
+    h -= trench * 22
+    const wall = smoothstep(8, 28, Math.abs(z - 18)) * trench
+    h += wall * 28
+    h += fbm(x * 0.11, z * 0.11, 3) * 5.2 * trench
+    h += Math.max(0, fbm(x * 0.07 + 4, z * 0.07, 3) - 0.55) * 18 * trench
   } else {
     const t = smoothstep(208, 246, r)
     h = lerp(-78 - n * 6, -3.5, t * t)
