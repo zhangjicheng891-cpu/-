@@ -137,6 +137,8 @@ export class Hud {
     el('warn-depth').classList.toggle('hidden', !opts.crush)
     el('warn-bound').classList.toggle('hidden', !opts.bound)
     el('warn-o2').classList.toggle('hidden', !opts.lowO2)
+    el('o2-vignette').classList.toggle('on', opts.lowO2)
+    el('crush-vignette').classList.toggle('on', opts.crush)
 
     for (const span of Array.from(el('tool-row').querySelectorAll('span'))) {
       span.classList.toggle('active', span.getAttribute('data-tool') === opts.tool)

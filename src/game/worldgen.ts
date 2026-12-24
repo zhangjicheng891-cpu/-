@@ -35,7 +35,10 @@ export function terrainHeight(x: number, z: number): number {
     const t = (r - 148) / 60
     h = lerp(-42, -92, t) - n * 9 - ridge * 4
     const trench = Math.exp(-((z - 18) * (z - 18)) / 920) * smoothstep(150, 188, r)
-    h -= trench * 16
+    h -= trench * 18
+    const wall = smoothstep(10, 26, Math.abs(z - 18)) * trench
+    h += wall * 16
+    h += fbm(x * 0.11, z * 0.11, 3) * 3.4 * trench
   } else {
     const t = smoothstep(208, 246, r)
     h = lerp(-78 - n * 6, -3.5, t * t)
@@ -92,14 +95,14 @@ export function seabedColor(x: number, z: number, h: number): [number, number, n
   const biome = biomeAt(x, z, h)
   const n = fbm(x * 0.08, z * 0.08, 3)
   if (biome === 'shallows') {
-    return [0.76 + n * 0.08, 0.7 + n * 0.06, 0.46 + n * 0.05]
+    return [0.92 + n * 0.06, 0.86 + n * 0.05, 0.62 + n * 0.04]
   }
   if (biome === 'kelp') {
-    return [0.16 + n * 0.05, 0.34 + n * 0.08, 0.22 + n * 0.04]
+    return [0.28 + n * 0.05, 0.46 + n * 0.08, 0.3 + n * 0.04]
   }
   if (biome === 'trench') {
     const heat = Math.max(0, 1 - Math.hypot(x - 168, z - 22) / 28)
-    return [0.16 + heat * 0.38 + n * 0.04, 0.18 + heat * 0.14, 0.28 + n * 0.05]
+    return [0.22 + heat * 0.42 + n * 0.05, 0.2 + heat * 0.16, 0.26 + n * 0.05]
   }
-  return [0.28 + n * 0.05, 0.3 + n * 0.04, 0.26]
+  return [0.32 + n * 0.05, 0.34 + n * 0.04, 0.3]
 }

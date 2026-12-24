@@ -36,8 +36,14 @@ html, body {
   inset: 0;
   display: grid;
   place-items: center;
-  background: radial-gradient(ellipse at center, rgba(2, 20, 30, 0.18), rgba(1, 8, 14, 0.55));
+  background: radial-gradient(ellipse at center, rgba(2, 20, 30, 0.08), rgba(1, 8, 14, 0.28));
   z-index: 20;
+}
+
+#title-screen {
+  background: linear-gradient(180deg, rgba(2, 16, 24, 0.04), rgba(2, 16, 24, 0.12) 50%, rgba(2, 16, 24, 0.28));
+  place-items: start center;
+  padding-top: 7vh;
 }
 
 .glass {
@@ -202,11 +208,24 @@ button.ghost, .tab {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   transform: translate(-50%, -50%);
-  border: 1.5px solid rgba(232, 247, 251, 0.85);
+  border: 1.5px solid rgba(232, 247, 251, 0.9);
   border-radius: 50%;
+  box-shadow: 0 0 10px rgba(62, 224, 234, 0.35);
+}
+
+.crosshair::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(232, 247, 251, 0.9);
 }
 
 .prompt, .scan-wrap, .toast, .warn, .lock-hint {
@@ -290,6 +309,40 @@ button.ghost, .tab {
   inset: 0;
   background: rgba(180, 10, 20, 0);
   transition: background 80ms linear;
+}
+
+#o2-vignette, #crush-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms linear;
+}
+
+#o2-vignette {
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(20, 90, 140, 0.55) 100%);
+}
+
+#crush-vignette {
+  background: radial-gradient(ellipse at center, transparent 48%, rgba(140, 16, 24, 0.32) 100%);
+}
+
+#o2-vignette.on, #crush-vignette.on { opacity: 1; }
+
+.quality-block { margin-top: 8px; }
+.quality-label { margin: 8px 0 4px; color: var(--muted); font-size: 13px; }
+.quality-row { display: flex; justify-content: center; gap: 6px; }
+.quality-row button {
+  min-width: 64px;
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.quality-row button.active {
+  background: linear-gradient(180deg, #4af0ea, #1aa8c4);
+  color: #03202a;
+  border-color: transparent;
 }
 
 .inv-card header {

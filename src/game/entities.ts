@@ -3,7 +3,7 @@ import { randRange } from './math.ts'
 import type { ItemId } from './inventory.ts'
 import { terrainHeight } from './worldgen.ts'
 import type { World } from './world.ts'
-import { createFishGeometry } from './world.ts'
+import { createLeviathan, createResourceMesh, createStalker } from './models.ts'
 
 export type InteractKind = 'resource' | 'fish' | 'wreck' | 'scan' | 'pod' | 'fabricator' | 'exit'
 
@@ -102,6 +102,7 @@ export class Entities {
       }
       const floor = this.world.sampleHeight(p.mesh.position.x, p.mesh.position.z) + 2
       if (p.mesh.position.y < floor) p.mesh.position.y = floor
+      this.animatePredator(p, performance.now() * 0.001)
       const biteRange = p.kind === 'stalker' ? 2.6 : 7.5
       if (dist < biteRange && p.biteCd <= 0) {
         p.biteCd = p.kind === 'stalker' ? 1.4 : 2.2
@@ -184,16 +185,7 @@ export class Entities {
         const x = Math.cos(a) * r
         const z = Math.sin(a) * r
         const y = terrainHeight(x, z)
-        const mesh = new THREE.Mesh(
-          spec.item === 'kelpSeed' ? new THREE.SphereGeometry(0.28, 8, 8) : new THREE.DodecahedronGeometry(0.38, 0),
-          new THREE.MeshStandardMaterial({
-            color: spec.color,
-            emissive: spec.color,
-            emissiveIntensity: spec.item === 'kelpSeed' || spec.item === 'glowCrystal' ? 0.8 : 0.12,
-            roughness: 0.45,
-            metalness: spec.item === 'scrapMetal' || spec.item === 'titanium' ? 0.55 : 0.1,
-          }),
-        )
+        const mesh = createResourceMesh(spec.item, spec.color)
         mesh.position.set(x, y + 0.4, z)
         this.world.scene.add(mesh)
         this.interactables.push({
@@ -275,7 +267,7 @@ export class Entities {
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2
       const home = new THREE.Vector3(Math.cos(a) * 112, -28, Math.sin(a) * 112)
-      const mesh = makeStalker()
+      const mesh = createStalker()
       mesh.position.copy(home)
       this.world.scene.add(mesh)
       this.predators.push({ mesh, kind: 'stalker', home, angle: a, speed: 0.35, radius: 16, biteCd: 0 })
@@ -289,7 +281,7 @@ export class Entities {
       })
     }
     const home = new THREE.Vector3(160, -70, 10)
-    const mesh = makeLeviathan()
+    const mesh = createLeviathan()
     mesh.position.copy(home)
     this.world.scene.add(mesh)
     this.predators.push({ mesh, kind: 'leviathan', home, angle: 0, speed: 0.18, radius: 28, biteCd: 0 })
@@ -302,43 +294,23 @@ export class Entities {
       scanId: 'leviathan',
     })
   }
-}
 
-function makeStalker(): THREE.Group {
-  const g = new THREE.Group()
-  const body = new THREE.Mesh(
-    createFishGeometry(),
-    new THREE.MeshStandardMaterial({ color: 0x4d6a52, roughness: 0.5, emissive: 0x102018, emissiveIntensity: 0.25 }),
-  )
-  body.scale.set(4.2, 3.2, 3.2)
-  const jaw = new THREE.Mesh(
-    new THREE.ConeGeometry(0.35, 0.8, 6),
-    new THREE.MeshStandardMaterial({ color: 0x2a3330 }),
-  )
-  jaw.rotation.z = -Math.PI / 2
-  jaw.position.set(1.3, -0.1, 0)
-  g.add(body, jaw)
-  return g
-}
-
-function makeLeviathan(): THREE.Group {
-  const g = new THREE.Group()
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1a2430, roughness: 0.55, metalness: 0.15, emissive: 0x0a1824, emissiveIntensity: 0.35 })
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(2.4, 12, 6, 10), mat)
-  body.rotation.z = Math.PI / 2
-  const head = new THREE.Mesh(new THREE.SphereGeometry(2.8, 10, 8), mat)
-  head.position.set(8.2, 0.2, 0)
-  head.scale.set(1.3, 0.8, 1)
-  const jaw = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 7), mat)
-  jaw.rotation.z = -Math.PI / 2
-  jaw.position.set(11.2, -0.4, 0)
-  const fin = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4.5, 5), mat)
-  fin.position.set(-1, 2.4, 0)
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff5533, emissive: 0xff3311, emissiveIntensity: 1.8 })
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), eyeMat)
-  const eyeR = eyeL.clone()
-  eyeL.position.set(9.2, 0.7, 1.3)
-  eyeR.position.set(9.2, 0.7, -1.3)
-  g.add(body, head, jaw, fin, eyeL, eyeR)
-  return g
+  private animatePredator(p: Predator, time: number): void {
+    if (p.kind === 'stalker') {
+      const tail = p.mesh.getObjectByName('tail')
+      if (tail) tail.rotation.y = Math.sin(time * 7.5 + p.angle) * 0.45
+      return
+    }
+    const segs = p.mesh.userData.segs as THREE.Object3D[] | undefined
+    if (segs) {
+      for (let i = 0; i < segs.length; i++) {
+        segs[i].position.y = Math.sin(time * 2.2 + i * 0.55) * 0.35
+        segs[i].rotation.z = Math.sin(time * 2.2 + i * 0.55) * 0.12
+      }
+    }
+    const wingL = p.mesh.getObjectByName('wingL')
+    const wingR = p.mesh.getObjectByName('wingR')
+    if (wingL) wingL.rotation.x = Math.sin(time * 1.8) * 0.25
+    if (wingR) wingR.rotation.x = -Math.sin(time * 1.8) * 0.25
+  }
 }
