@@ -233,19 +233,26 @@ void main() {
   vec3 N = normalize(vNormalW);
   float slope = clamp(N.y, 0.0, 1.0);
   vec2 uvSand = vWorld.xz * 0.042;
-  vec2 uvRockX = vWorld.zy * 0.07;
-  vec2 uvRockZ = vWorld.xy * 0.07;
+  vec3 blend = pow(abs(N), vec3(3.2));
+  blend /= max(blend.x + blend.y + blend.z, 0.0001);
+  vec2 uvRockX = vWorld.zy * 0.055;
+  vec2 uvRockY = vWorld.xz * 0.055;
+  vec2 uvRockZ = vWorld.xy * 0.055;
   vec3 sand = texture2D(uSandMap, uvSand).rgb;
-  vec3 rockX = texture2D(uRockMap, uvRockX).rgb;
-  vec3 rockZ = texture2D(uRockMap, uvRockZ).rgb;
-  vec3 rock = mix(rockX, rockZ, 0.5);
-  vec3 albedo = mix(rock, sand, smoothstep(0.28, 0.72, slope));
+  vec3 rock = texture2D(uRockMap, uvRockX).rgb * blend.x
+    + texture2D(uRockMap, uvRockY).rgb * blend.y
+    + texture2D(uRockMap, uvRockZ).rgb * blend.z;
+  float grain = fract(sin(dot(vWorld.xz, vec2(12.9898, 78.233))) * 43758.5453);
+  rock *= 0.92 + grain * 0.12;
+  vec3 albedo = mix(rock, sand, smoothstep(0.32, 0.78, slope));
   albedo *= vColor * 1.15;
 
   vec3 nSand = unpackNormal(uSandNormal, uvSand);
-  vec3 nRock = unpackNormal(uRockNormal, mix(uvRockX, uvRockZ, 0.5));
+  vec3 nRock = unpackNormal(uRockNormal, uvRockX) * blend.x
+    + unpackNormal(uRockNormal, uvRockY) * blend.y
+    + unpackNormal(uRockNormal, uvRockZ) * blend.z;
   vec3 nMap = mix(nRock, nSand, slope);
-  N = normalize(N + vec3(nMap.x, nMap.z * 0.35, nMap.y) * 0.55);
+  N = normalize(N + vec3(nMap.x, nMap.z * 0.28, nMap.y) * 0.42);
 
   vec3 L = normalize(uSunDir);
   float ndl = max(dot(N, L), 0.0);

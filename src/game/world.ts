@@ -46,6 +46,7 @@ import {
 import { loadQuality, settingsFor, type QualitySettings, type QualityTier } from './quality.ts'
 import { PostPipeline } from './post.ts'
 import { Viewmodel } from './viewmodel.ts'
+import type { HeroLibrary } from './assets.ts'
 
 export interface WorldUniforms {
   time: { value: number }
@@ -74,6 +75,7 @@ export class World {
   readonly wrecks: THREE.Group[] = []
   readonly viewmodel: Viewmodel
   readonly textures: TextureLibrary
+  readonly assets: HeroLibrary | null
   timeOfDay = 0.28
   quality: QualitySettings
   glowFish!: THREE.InstancedMesh
@@ -95,7 +97,8 @@ export class World {
   private beaconPulse = 0
   private envMap: THREE.Texture | null = null
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, assets: HeroLibrary | null = null) {
+    this.assets = assets
     this.height = new HeightField()
     this.quality = settingsFor(loadQuality())
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.08, 900)
@@ -162,7 +165,7 @@ export class World {
     this.buildTrenchProps()
     this.buildWrecks()
     this.buildFishSchools()
-    this.viewmodel = new Viewmodel(this.camera)
+    this.viewmodel = new Viewmodel(this.camera, this.assets)
     this.post = new PostPipeline(this.renderer, this.scene, this.camera, this.textures.droplet, this.quality)
     this.resize()
   }
@@ -288,8 +291,8 @@ export class World {
   updateTitleCamera(time: number): void {
     const t = time * 0.045
     this.camera.up.set(0, 1, 0)
-    this.camera.position.set(9.5 + Math.sin(t) * 1.2, -2.35 + Math.sin(t * 1.4) * 0.15, 13.8 + Math.cos(t * 0.7) * 0.8)
-    this.camera.lookAt(0.2, -0.15, 0.4)
+    this.camera.position.set(11.8 + Math.sin(t) * 0.9, -1.55 + Math.sin(t * 1.4) * 0.12, 9.6 + Math.cos(t * 0.7) * 0.6)
+    this.camera.lookAt(3.4, 0.55, 1.1)
     this.viewmodel.group.visible = false
   }
 
@@ -399,7 +402,24 @@ export class World {
       colors[i * 3 + 2] = c[2]
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    geo.computeVertexNormals()
+    const normals = new Float32Array(pos.count * 3)
+    const eps = WORLD_SIZE / GRID
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i)
+      const z = pos.getZ(i)
+      const hL = this.height.sample(x - eps, z)
+      const hR = this.height.sample(x + eps, z)
+      const hD = this.height.sample(x, z - eps)
+      const hU = this.height.sample(x, z + eps)
+      const nx = hL - hR
+      const ny = 2 * eps
+      const nz = hD - hU
+      const len = Math.hypot(nx, ny, nz) || 1
+      normals[i * 3] = nx / len
+      normals[i * 3 + 1] = ny / len
+      normals[i * 3 + 2] = nz / len
+    }
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: this.uniforms.time,
@@ -447,16 +467,62 @@ export class World {
   }
 
   private buildPod(): void {
-    const built = createLifepod(this.textures)
-    this.pod.add(built)
+    const hull = this.assets?.clone('lifepod_hull') ?? null
+    if (hull) {
+      hull.traverse((node) => {
+        const mesh = node as THREE.Mesh
+        if (mesh.isMesh) {
+          mesh.castShadow = true
+          mesh.receiveShadow = true
+        }
+      })
+      const beacon = hull.getObjectByName('beacon')
+      if (beacon) beacon.name = 'beacon'
+      const beaconLight = new THREE.PointLight(0xff5533, 2.4, 18)
+      beaconLight.position.set(-0.15, 2.15, 0)
+      beaconLight.name = 'beaconLight'
+      const interiorGlow = new THREE.PointLight(0xffd8a0, 2.2, 10)
+      interiorGlow.position.set(0.4, 0.2, 0)
+      const fill = new THREE.PointLight(0x7fe7ff, 1.6, 22)
+      fill.position.set(0, 1.4, 0)
+      this.pod.add(hull, beaconLight, interiorGlow, fill)
+    } else {
+      this.pod.add(createLifepod(this.textures))
+    }
     this.pod.position.set(0, 0.42, 0)
     this.scene.add(this.pod)
   }
 
   private buildInterior(): void {
     this.interior.position.set(0, 400, 0)
-    this.interior.add(createInterior(this.textures))
+    const props = this.assembleInteriorProps()
+    this.interior.add(createInterior(this.textures, props))
     this.scene.add(this.interior)
+  }
+
+  private assembleInteriorProps(): THREE.Group | null {
+    const fab = this.assets?.clone('fabricator') ?? null
+    const consoleMesh = this.assets?.clone('console') ?? null
+    const locker = this.assets?.clone('storage_locker') ?? null
+    if (!fab && !consoleMesh && !locker) {
+      return this.assets?.clone('lifepod_interior_props') ?? null
+    }
+    const g = new THREE.Group()
+    if (fab) {
+      fab.position.set(0, 0, -2.5)
+      g.add(fab)
+    }
+    if (consoleMesh) {
+      consoleMesh.position.set(-2.15, 0, 0.35)
+      consoleMesh.rotation.y = Math.PI / 2
+      g.add(consoleMesh)
+    }
+    if (locker) {
+      locker.position.set(2.2, 0, -1.55)
+      locker.rotation.y = -0.35
+      g.add(locker)
+    }
+    return g
   }
 
   private coralMat(color: number, emissive = 0x000000, emit = 0): THREE.MeshStandardMaterial {
@@ -810,7 +876,7 @@ export class World {
       pos[i * 3] = x
       pos[i * 3 + 1] = randRange(terrainHeight(x, z) + 0.5, -0.4)
       pos[i * 3 + 2] = z
-      sizes[i] = randRange(0.16, 0.38)
+      sizes[i] = randRange(0.035, 0.085)
       phases[i] = Math.random() * Math.PI * 2
       vel[i] = randRange(0.55, 1.7)
     })
@@ -846,14 +912,23 @@ export class World {
     const magmaMat = new THREE.MeshStandardMaterial({ color: 0xff7a22, emissive: 0xff5510, emissiveIntensity: 2.6, roughness: 0.35 })
     for (const [x, z] of spots) {
       const y = terrainHeight(x, z)
-      const chimney = new THREE.Mesh(ventGeo, ventMat)
-      chimney.position.set(x, y, z)
-      chimney.scale.setScalar(randRange(0.9, 1.25))
+      const sculpted = this.assets?.clone('thermal_vent') ?? null
+      if (sculpted) {
+        sculpted.position.set(x, y, z)
+        sculpted.scale.setScalar(randRange(0.92, 1.18))
+        sculpted.rotation.y = randRange(0, Math.PI * 2)
+        this.scene.add(sculpted)
+      } else {
+        const chimney = new THREE.Mesh(ventGeo, ventMat)
+        chimney.position.set(x, y, z)
+        chimney.scale.setScalar(randRange(0.9, 1.25))
+        this.scene.add(chimney)
+      }
       const magma = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), magmaMat)
       magma.position.set(x, y + 5.4, z)
       const light = new THREE.PointLight(0xff7a33, 8.5, 48)
       light.position.set(x, y + 5.6, z)
-      this.scene.add(chimney, magma, light)
+      this.scene.add(magma, light)
 
       const count = Math.round(48 * this.quality.particleScale)
       const pts = this.makePoints(count, this.textures.glow, 0xffb066, 0.9, (i, pos, sizes, phases) => {
@@ -921,10 +996,11 @@ export class World {
     this.scene.add(worms)
 
     for (let i = 0; i < 10; i++) {
-      const jelly = createJellyGeometry()
+      const jelly = this.assets?.clone('jellyfish') ?? createJellyGeometry()
       const a = (i / 10) * Math.PI * 2
       const r = 160 + (i % 3) * 12
       jelly.position.set(Math.cos(a) * r, terrainHeight(Math.cos(a) * r, Math.sin(a) * r) + 8 + (i % 4), Math.sin(a) * r)
+      jelly.scale.setScalar(1.15)
       this.jellies.push(jelly)
       this.scene.add(jelly)
     }
@@ -938,10 +1014,22 @@ export class World {
       [-40, 168, 0xff66cc],
     ]
     for (const [x, z, color] of sites) {
-      const g = createWreck(this.textures, color)
+      const sculpted = this.assets?.clone('wreckage_pod') ?? null
+      const g = sculpted ?? createWreck(this.textures, color)
       const y = terrainHeight(x, z)
       g.position.set(x, y + 1.1, z)
       g.rotation.y = fbm(x, z) * 4
+      if (sculpted) {
+        const glow = new THREE.Mesh(
+          new THREE.SphereGeometry(0.22, 10, 10),
+          new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2 }),
+        )
+        glow.position.set(0.2, 1.15, 0)
+        glow.name = 'beacon'
+        const light = new THREE.PointLight(color, 2.6, 16)
+        light.position.y = 1.4
+        g.add(glow, light)
+      }
       this.wrecks.push(g)
       this.scene.add(g)
     }

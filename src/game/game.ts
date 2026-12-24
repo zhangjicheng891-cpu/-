@@ -9,6 +9,7 @@ import { Survival } from './survival.ts'
 import { World } from './world.ts'
 import { biomeAt } from './worldgen.ts'
 import { loadQuality, saveQuality, QUALITY_LABEL, type QualityTier } from './quality.ts'
+import type { HeroLibrary } from './assets.ts'
 
 type Mode = 'title' | 'playing' | 'paused' | 'inventory' | 'dead' | 'victory'
 
@@ -43,10 +44,10 @@ export class Game {
   private lastLowO2 = false
   private lastMoving = false
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, assets: HeroLibrary | null = null) {
     this.canvas = canvas
     this.hud.showLoading('正在生成海底陨坑…')
-    this.world = new World(canvas)
+    this.world = new World(canvas, assets)
     this.entities = new Entities(this.world)
     this.bind()
     this.hud.hideLoading()
@@ -509,6 +510,8 @@ export class Game {
         pitch: this.player.pitch,
         won: this.won,
         quality: this.quality,
+        assets: this.world.assets?.records ?? [],
+        scannerGlb: this.world.viewmodel.usedGlb,
       }),
       look: (yaw: number, pitch: number) => {
         this.player.yaw = yaw

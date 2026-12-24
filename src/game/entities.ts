@@ -4,6 +4,7 @@ import type { ItemId } from './inventory.ts'
 import { terrainHeight } from './worldgen.ts'
 import type { World } from './world.ts'
 import { createLeviathan, createResourceMesh, createStalker } from './models.ts'
+import { prepareCreatureClone } from './assets.ts'
 
 export type InteractKind = 'resource' | 'fish' | 'wreck' | 'scan' | 'pod' | 'fabricator' | 'exit'
 
@@ -267,7 +268,9 @@ export class Entities {
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2
       const home = new THREE.Vector3(Math.cos(a) * 112, -28, Math.sin(a) * 112)
-      const mesh = createStalker()
+      const mesh = this.world.assets?.clone('stalker')
+        ? prepareCreatureClone(this.world.assets.clone('stalker')!, 'stalker')
+        : createStalker()
       mesh.position.copy(home)
       this.world.scene.add(mesh)
       this.predators.push({ mesh, kind: 'stalker', home, angle: a, speed: 0.35, radius: 16, biteCd: 0 })
@@ -281,7 +284,9 @@ export class Entities {
       })
     }
     const home = new THREE.Vector3(160, -70, 10)
-    const mesh = createLeviathan()
+    const mesh = this.world.assets?.clone('leviathan')
+      ? prepareCreatureClone(this.world.assets.clone('leviathan')!, 'leviathan')
+      : createLeviathan()
     mesh.position.copy(home)
     this.world.scene.add(mesh)
     this.predators.push({ mesh, kind: 'leviathan', home, angle: 0, speed: 0.18, radius: 28, biteCd: 0 })

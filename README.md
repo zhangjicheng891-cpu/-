@@ -16,4 +16,12 @@ npm run build
 npm run preview
 ```
 
-全部画面与音效均为程序化生成，无需外部资源或登录。
+海底氛围、地形与大部分生物仍为程序化生成。英雄道具与部分生物使用 `public/models/*.glb`，加载失败时自动回退到程序化网格。
+
+重新生成 Blender 英雄模型：
+
+```bash
+blender --background --python scripts/blender/build_assets.py
+```
+
+把自制或从 Fab / Sketchfab / UE5 导出的同名 `.glb` 放进 `public/models/` 即可替换对应英雄资产。详见 `public/models/README.md`。
