@@ -289,7 +289,7 @@ export class Game {
     if (e.code === 'Digit3') this.selectTool('3')
     if (e.code === 'KeyL' && this.inv.upgrades.headlamp) {
       this.headlampOn = !this.headlampOn
-      this.world.headlamp.intensity = this.headlampOn ? 3.4 : 0
+      this.world.headlamp.intensity = this.headlampOn ? 4.8 : 0
       this.hud.toast(this.headlampOn ? '头灯已开启' : '头灯已关闭')
     }
     if (e.code === 'KeyE') this.interact()

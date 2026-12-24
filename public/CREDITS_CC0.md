@@ -1,10 +1,10 @@
-# CC0 素材致谢（《深蓝漂流》v6）
+# CC0 素材致谢（《深蓝漂流》v7）
 
 本文件记录 Phase 4 集成的 **CC0-1.0 / Public Domain** 高精度模型与 Poly Haven PBR 贴图。来源、许可证与原始三角面/字节数按接入时核验的交付清单记录；优化后三角面与字节数已对照仓库内实际文件复核。未从互联网另行下载未核验模型。
 
 许可证统一为 [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)。Poly Haven 贴图同时适用 [Poly Haven license](https://polyhaven.com/license)。
 
-优化流程：`@gltf-transform/cli` weld → flatten → join → simplify → resize → JPEG。本次交付的 CC0 `.glb` 均为未压缩 glTF binary，文件内不含 Meshopt / Draco 扩展，解码这些模型不依赖 WASM。加载器仍保留既有 Draco 解码路径以兼容旧资源；`public/draco/` 解码器文件因此仍随包发布。
+优化流程：`@gltf-transform/cli` weld → flatten → join → simplify → resize → JPEG。本次交付的 CC0 `.glb` 与保留的 v5 `public/models/*.glb` 均为未压缩 glTF binary，文件内不含 Meshopt / Draco 扩展。程序核验 30 个 GLB 均未使用 `KHR_draco_mesh_compression` 后，已移除 `public/draco/` 解码器与加载器中的 `DRACOLoader` 路径。
 
 前向轴在接入前用轴向预览核对：头朝向已旋转到 Three.js `lookAt` 的 **-Z**，模型保持 **+Y** 向上。
 
@@ -46,7 +46,7 @@ Innerscene 模型版权声明（原文）：*Authored by Innerscene Corp (inners
 
 | 目录 | Poly Haven ID | 来源 | 许可 | 原始大小 | 优化后大小 | 用途 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `seabed_sand/` | [`coast_sand_01`](https://polyhaven.com/a/coast_sand_01) | Poly Haven | CC0-1.0 | 3.15 MB | 1,053,446 B | 海床沙：albedo / normal / roughness / ARM，双尺度抗 tiling + Voronoi 焦散 |
+| `seabed_sand/` | [`coast_sand_01`](https://polyhaven.com/a/coast_sand_01) | Poly Haven | CC0-1.0 | 3.15 MB | 1,053,446 B | 海床沙：albedo / normal / roughness / ARM，双尺度抗 tiling + 平滑域扭曲焦散 |
 | `basalt_rock/` | [`dark_rock_02`](https://polyhaven.com/a/dark_rock_02) | Poly Haven | CC0-1.0 | 2.79 MB | 869,245 B | 陡坡三平面玄武岩 |
 | `lifepod_deck_plate/` | [`metal_plate_02`](https://polyhaven.com/a/metal_plate_02) | Poly Haven | CC0-1.0 | 2.80 MB | 889,037 B | 救生舱地板金属板 |
 
@@ -68,4 +68,4 @@ v5 串珠胶囊 `leviathan.glb` 已由 CC0 `plesiosaur-light.glb` 替换，不�
 - 保留的 v5 `public/models/*.glb`：6,004,128 bytes（5.73 MiB）
 - `public/textures/cc0/`：2,811,728 bytes（2.68 MiB）
 - 模型 + 贴图合计：20,319,800 bytes（19.38 MiB；目标 12–22 MB，上限 30 MB）
-- 生产构建 `dist/`：23,233,625 bytes（约 22.16 MiB），含上述模型/贴图、既有 `draco/` 解码器与前端资源
+- 生产构建 `dist/`：21,207,987 bytes（约 20.23 MiB），已去掉 `draco/` 解码器与打包进 JS 的 decoder 副本。Phase 4 的 `dist/` 为 23,233,625 bytes。

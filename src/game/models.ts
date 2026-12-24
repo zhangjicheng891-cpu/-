@@ -624,12 +624,12 @@ export function createInterior(
 ): THREE.Group {
   const g = new THREE.Group()
   const panel = new THREE.MeshStandardMaterial({
-    color: 0x1c242a,
-    metalness: 0.62,
-    roughness: 0.5,
+    color: 0x2a343c,
+    metalness: 0.7,
+    roughness: 0.42,
     side: THREE.BackSide,
     normalMap: tex.hull.normalMap,
-    envMapIntensity: 0.28,
+    envMapIntensity: 0.46,
   })
   const room = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.7, 3.5, 24, 1, true), panel)
   const cap = new THREE.Mesh(
@@ -677,14 +677,29 @@ export function createInterior(
     floor.geometry.setAttribute('uv2', floor.geometry.getAttribute('uv'))
   }
 
-  const ribMat = new THREE.MeshStandardMaterial({ color: 0x3a4650, metalness: 0.62, roughness: 0.38 })
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2
-    if (Math.abs(Math.sin(a) - 1) < 0.2) continue
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.25, 0.2), ribMat)
-    rib.position.set(Math.cos(a) * 3.42, 0.05, Math.sin(a) * 3.42)
+  const ribMat = new THREE.MeshStandardMaterial({ color: 0x6a7884, metalness: 0.74, roughness: 0.32 })
+  const seamMat = new THREE.MeshStandardMaterial({ color: 0x4a5864, metalness: 0.68, roughness: 0.36 })
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2
+    if (Math.abs(Math.sin(a) - 1) < 0.16) continue
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.28, 0.22), ribMat)
+    rib.position.set(Math.cos(a) * 3.4, 0.05, Math.sin(a) * 3.4)
     rib.lookAt(0, 0.05, 0)
     g.add(rib)
+  }
+  for (const y of [-1.05, -0.18, 0.72, 1.28]) {
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(3.38, 0.028, 6, 48), seamMat)
+    seam.rotation.x = Math.PI / 2
+    seam.position.y = y
+    g.add(seam)
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2
+    if (Math.abs(Math.sin(a) - 1) < 0.28) continue
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.62, 0.04), seamMat)
+    plate.position.set(Math.cos(a) * 3.36, 0.22, Math.sin(a) * 3.36)
+    plate.lookAt(0, 0.22, 0)
+    g.add(plate)
   }
 
   const cableMat = new THREE.MeshStandardMaterial({ color: 0x1a1e22, roughness: 0.7, metalness: 0.15 })
@@ -708,14 +723,14 @@ export function createInterior(
     new THREE.TorusGeometry(0.92, 0.08, 10, 32),
     new THREE.MeshStandardMaterial({ color: 0x3a4650, metalness: 0.78, roughness: 0.28 }),
   )
-  portFrame.position.set(0, 0.42, 3.48)
+  portFrame.position.set(0, 0.18, 3.48)
   const portal = new THREE.Mesh(
     new THREE.CircleGeometry(0.86, 32),
     portalMap
       ? new THREE.MeshBasicMaterial({ map: portalMap, toneMapped: true })
       : new THREE.MeshBasicMaterial({ color: 0x1a6a88 }),
   )
-  portal.position.set(0, 0.42, 3.46)
+  portal.position.set(0, 0.18, 3.46)
   portal.rotation.y = Math.PI
   portal.name = 'viewportPortal'
   const viewport = new THREE.Mesh(
@@ -733,13 +748,13 @@ export function createInterior(
     }),
   )
   viewport.rotation.x = Math.PI / 2
-  viewport.position.set(0, 0.42, 3.42)
+  viewport.position.set(0, 0.18, 3.42)
   viewport.name = 'viewportGlass'
   const gasket = new THREE.Mesh(
     new THREE.TorusGeometry(0.98, 0.045, 8, 28),
     new THREE.MeshStandardMaterial({ color: 0x1a242c, metalness: 0.55, roughness: 0.4 }),
   )
-  gasket.position.set(0, 0.42, 3.5)
+  gasket.position.set(0, 0.18, 3.5)
   g.add(gasket)
 
   const hatchRing = new THREE.Mesh(
@@ -750,16 +765,21 @@ export function createInterior(
   hatchRing.position.y = 1.72
   g.add(hatchRing)
 
-  const warm = new THREE.PointLight(0xffc48a, 1.35, 11)
+  const warm = new THREE.PointLight(0xffc48a, 1.85, 13)
   warm.position.set(0.6, 0.85, 0.4)
-  const cool = new THREE.PointLight(0x6fd4ea, 1.05, 10)
+  const cool = new THREE.PointLight(0x6fd4ea, 1.55, 12)
   cool.position.set(-1.5, 0.45, -1.1)
-  const lamp = new THREE.PointLight(0xd7f6ff, 0.45, 10)
+  const lamp = new THREE.PointLight(0xd7f6ff, 0.72, 12)
   lamp.position.set(0, 1.05, 0)
-  const panelWarm = new THREE.PointLight(0xffb060, 1.15, 6)
+  const panelWarm = new THREE.PointLight(0xffb060, 1.55, 8)
   panelWarm.position.set(1.6, -0.2, -1.2)
-  const panelCool = new THREE.PointLight(0x4ec8e0, 1.05, 6)
+  const panelCool = new THREE.PointLight(0x4ec8e0, 1.45, 8)
   panelCool.position.set(-1.8, -0.1, 0.2)
+  const wallFill = new THREE.PointLight(0x8ad8ea, 1.15, 9)
+  wallFill.position.set(0.2, 0.55, 2.2)
+  const bounce = new THREE.PointLight(0xffc090, 0.95, 8)
+  bounce.position.set(-0.4, -0.85, 0.6)
+  g.add(wallFill, bounce)
 
   g.add(room, cap, floor, portFrame, portal, viewport, warm, cool, lamp, panelWarm, panelCool)
 

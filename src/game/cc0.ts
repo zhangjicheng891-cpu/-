@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { extractPrimitives, simplifyGeometry, type ExtractedPrim } from './instancing.ts'
 
 export const CC0_MODEL_IDS = [
   'plesiosaur-light',
@@ -73,10 +73,26 @@ export interface Cc0TextureLibrary {
   deck: PbrMaps
 }
 
+export const CC0_INSTANCE_IDS: Cc0ModelId[] = [
+  'coral-brain-round',
+  'coral-branch',
+  'coral-fan-purple',
+  'coral-reef-cluster-light',
+  'kelp-forest-cluster-light',
+  'kelp-strand-tall',
+  'seaweed',
+  'underwater-rock-pillar-light',
+  'sea-rock-arch-light',
+  'barramundi-fish',
+  'koi-set-three-fish',
+  'goldfish-set-three-fish',
+]
+
 export interface Cc0Library {
   readonly records: Cc0LoadRecord[]
   has(id: Cc0ModelId): boolean
   clone(id: Cc0ModelId): THREE.Group | null
+  primitives(id: Cc0ModelId): ExtractedPrim[] | null
   textures: Cc0TextureLibrary | null
   dispose(): void
 }
@@ -136,13 +152,24 @@ class LoadedCc0Library implements Cc0Library {
   readonly records: Cc0LoadRecord[]
   textures: Cc0TextureLibrary | null
   private readonly scenes = new Map<Cc0ModelId, THREE.Group>()
+  private readonly prims = new Map<Cc0ModelId, ExtractedPrim[]>()
   private readonly owned: THREE.Object3D[] = []
 
-  constructor(records: Cc0LoadRecord[], scenes: Map<Cc0ModelId, THREE.Group>, textures: Cc0TextureLibrary | null) {
+  constructor(
+    records: Cc0LoadRecord[],
+    scenes: Map<Cc0ModelId, THREE.Group>,
+    prims: Map<Cc0ModelId, ExtractedPrim[]>,
+    textures: Cc0TextureLibrary | null,
+  ) {
     this.records = records
     this.scenes = scenes
+    this.prims = prims
     this.textures = textures
     for (const scene of scenes.values()) this.owned.push(scene)
+  }
+
+  primitives(id: Cc0ModelId): ExtractedPrim[] | null {
+    return this.prims.get(id) ?? null
   }
 
   has(id: Cc0ModelId): boolean {
@@ -157,8 +184,8 @@ class LoadedCc0Library implements Cc0Library {
     cloned.rotation.order = 'YXZ'
     if (yaw) cloned.rotation.y += yaw
     if (id === 'plesiosaur-light') {
-      // Native pose holds the neck upright along +Y; pitch it into a head-first swim.
-      cloned.rotation.x = 0.46
+      // Native pose holds the neck upright along +Y; pitch it into a level head-first swim.
+      cloned.rotation.x = 0.14
       cloned.updateMatrixWorld(true)
       const box = new THREE.Box3().setFromObject(cloned)
       const center = box.getCenter(new THREE.Vector3())
@@ -182,20 +209,66 @@ class LoadedCc0Library implements Cc0Library {
         for (const mat of mats) mat?.dispose()
       })
     }
+    for (const list of this.prims.values()) {
+      for (const prim of list) {
+        prim.geometry.dispose()
+        prim.lodGeometry.dispose()
+        prim.material.dispose()
+      }
+    }
     this.scenes.clear()
+    this.prims.clear()
     this.owned.length = 0
   }
 }
 
+const FLORA_IDS = new Set<Cc0ModelId>([
+  'coral-brain-round',
+  'coral-branch',
+  'coral-fan-purple',
+  'coral-reef-cluster-light',
+  'kelp-forest-cluster-light',
+  'kelp-strand-tall',
+  'seaweed',
+])
+
+const ROCK_IDS = new Set<Cc0ModelId>(['underwater-rock-pillar-light', 'sea-rock-arch-light'])
+
+async function buildInstancePrims(id: Cc0ModelId, scene: THREE.Group): Promise<ExtractedPrim[]> {
+  const yaw = CC0_FORWARD_YAW[id] ?? 0
+  const extracted = extractPrimitives(scene)
+  if (yaw) {
+    const rot = new THREE.Matrix4().makeRotationY(yaw)
+    for (const prim of extracted) prim.geometry.applyMatrix4(rot)
+  }
+  const fishIds = id.includes('fish')
+  const nearRatio = FLORA_IDS.has(id) ? 0.24 : ROCK_IDS.has(id) ? 0.46 : fishIds ? 0.22 : 1
+  const farRatio = FLORA_IDS.has(id) ? 0.14 : ROCK_IDS.has(id) ? 0.24 : fishIds ? 0.18 : 1
+  const out: ExtractedPrim[] = []
+  for (const prim of extracted) {
+    let geometry = prim.geometry
+    let lodGeometry = prim.geometry.clone()
+    try {
+      if (nearRatio < 1) geometry = await simplifyGeometry(prim.geometry, nearRatio)
+      if (farRatio < 1) lodGeometry = await simplifyGeometry(prim.geometry, farRatio)
+    } catch (err) {
+      console.warn(`[cc0] simplify ${id} failed, using source mesh`, err)
+      geometry = prim.geometry
+      lodGeometry = prim.geometry.clone()
+    }
+    if (geometry !== prim.geometry) prim.geometry.dispose()
+    out.push({ geometry, lodGeometry, material: prim.material })
+  }
+  return out
+}
+
 export async function loadCc0Assets(onProgress?: (text: string) => void): Promise<Cc0Library> {
   const loader = new GLTFLoader()
-  const draco = new DRACOLoader()
-  draco.setDecoderPath(assetUrl('draco/'))
-  loader.setDRACOLoader(draco)
   const texLoader = new THREE.TextureLoader()
 
   const records: Cc0LoadRecord[] = []
   const scenes = new Map<Cc0ModelId, THREE.Group>()
+  const prims = new Map<Cc0ModelId, ExtractedPrim[]>()
   let done = 0
   await Promise.all(
     CC0_MODEL_IDS.map(async (id) => {
@@ -207,6 +280,7 @@ export async function loadCc0Assets(onProgress?: (text: string) => void): Promis
         scene.name = id
         enhanceMaterials(scene)
         scenes.set(id, scene)
+        if (CC0_INSTANCE_IDS.includes(id)) prims.set(id, await buildInstancePrims(id, scene))
         records.push({ id, url, ok: true, fallback: false })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
@@ -233,9 +307,8 @@ export async function loadCc0Assets(onProgress?: (text: string) => void): Promis
     records.push({ id: 'textures-cc0', url: assetUrl('textures/cc0/'), ok: false, fallback: true, error: message })
   }
 
-  draco.dispose()
   records.sort((a, b) => a.id.localeCompare(b.id))
-  return new LoadedCc0Library(records, scenes, textures)
+  return new LoadedCc0Library(records, scenes, prims, textures)
 }
 
 const faceScratch = new THREE.Vector3()

@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
 export const HERO_ASSET_IDS = [
@@ -146,9 +145,6 @@ async function loadOne(
 
 export async function loadHeroAssets(onProgress?: (text: string) => void): Promise<HeroLibrary> {
   const loader = new GLTFLoader()
-  const draco = new DRACOLoader()
-  draco.setDecoderPath(assetUrl('draco/'))
-  loader.setDRACOLoader(draco)
 
   const records: AssetLoadRecord[] = []
   const scenes = new Map<HeroAssetId, THREE.Group>()
@@ -162,7 +158,6 @@ export async function loadHeroAssets(onProgress?: (text: string) => void): Promi
       onProgress?.(`正在装载英雄模型 ${done}/${HERO_ASSET_IDS.length}…`)
     }),
   )
-  draco.dispose()
   records.sort((a, b) => a.id.localeCompare(b.id))
   return new LoadedHeroLibrary(records, scenes)
 }

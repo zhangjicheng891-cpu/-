@@ -9,49 +9,63 @@ vec2 hash22(vec2 p) {
   return fract(sin(p) * 43758.5453123);
 }
 
-float voronoiEdge(vec2 p, float t) {
-  vec2 n = floor(p);
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
   vec2 f = fract(p);
-  float md = 8.0;
-  float md2 = 8.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 o = hash22(n + g);
-      o = 0.5 + 0.5 * sin(t + 6.2831853 * o);
-      vec2 r = g + o - f;
-      float d = dot(r, r);
-      if (d < md) {
-        md2 = md;
-        md = d;
-      } else if (d < md2) {
-        md2 = d;
-      }
-    }
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash22(i).x;
+  float b = hash22(i + vec2(1.0, 0.0)).x;
+  float c = hash22(i + vec2(0.0, 1.0)).x;
+  float d = hash22(i + vec2(1.0, 1.0)).x;
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm2(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * valueNoise(p);
+    p = p * 2.07 + vec2(17.1, 9.3);
+    a *= 0.5;
   }
-  return md2 - md;
+  return v;
+}
+
+vec2 domainWarp(vec2 p, float t) {
+  float n1 = fbm2(p + vec2(t * 0.07, -t * 0.05));
+  float n2 = fbm2(p + vec2(-t * 0.04, t * 0.06) + 19.7);
+  return p + vec2(n1, n2) * 1.35;
+}
+
+float rippleLayer(vec2 p, float t, float scale, float speed) {
+  vec2 w = domainWarp(p * scale, t * speed);
+  float waveA = sin(w.x * 2.15 + w.y * 1.35 + t * speed);
+  float waveB = sin(w.x * -1.55 + w.y * 2.05 - t * speed * 0.82);
+  float waveC = sin((w.x + w.y) * 1.7 + t * speed * 1.15);
+  float field = waveA * 0.46 + waveB * 0.34 + waveC * 0.20;
+  float crest = smoothstep(0.18, 0.78, field * 0.5 + 0.5);
+  return crest * crest;
 }
 
 float causticWeb(vec2 worldXZ, float t) {
-  vec2 p = worldXZ * 0.085;
-  float a = voronoiEdge(p + vec2(t * 0.045, -t * 0.032), t * 0.7);
-  float b = voronoiEdge(p * 1.73 + vec2(-t * 0.038, t * 0.041), t * 0.9 + 2.1);
-  float c1 = pow(1.0 - smoothstep(0.0, 0.22, a), 3.4);
-  float c2 = pow(1.0 - smoothstep(0.0, 0.18, b), 3.8);
-  return c1 * 0.72 + c2 * 0.58;
+  float a = rippleLayer(worldXZ, t, 0.085, 0.55);
+  float b = rippleLayer(worldXZ + vec2(11.3, -7.1), t, 0.143, 0.73);
+  return a * 0.62 + b * 0.48;
 }
 
 vec3 applyCaustics(vec3 col, vec3 world, vec3 N, float t, float sunY, float strength) {
   float depth = max(0.0, -world.y);
-  float atten = exp(-depth * 0.018);
-  float slope = pow(clamp(N.y, 0.0, 1.0), 1.35);
+  float atten = exp(-depth * 0.022);
+  float slope = pow(clamp(N.y, 0.0, 1.0), 1.45);
   float sun = clamp(sunY, 0.08, 1.0);
+  float dist = length(world - cameraPosition);
+  float distFade = 1.0 - smoothstep(18.0, 62.0, dist);
   vec2 uv = world.xz;
-  float cR = causticWeb(uv + vec2(0.035, 0.0), t);
+  float cR = causticWeb(uv + vec2(0.028, 0.0), t);
   float cG = causticWeb(uv, t);
-  float cB = causticWeb(uv - vec2(0.03, 0.02), t);
+  float cB = causticWeb(uv - vec2(0.024, 0.016), t);
   vec3 cau = vec3(cR, cG, cB);
-  col += cau * vec3(0.42, 0.78, 0.7) * strength * atten * slope * sun * 0.55;
+  col += cau * vec3(0.38, 0.72, 0.66) * strength * atten * slope * sun * distFade * 0.34;
   return col;
 }
 `
@@ -288,7 +302,7 @@ void main() {
   vec3 L = normalize(uSunDir);
   float ndl = max(dot(N, L), 0.0);
   float depth = max(0.0, -vWorld.y);
-  float atten = exp(-depth * 0.012);
+  float atten = exp(-depth * 0.0075);
   float hemi = 0.38 + 0.62 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 col = albedo * (0.22 + ndl * 0.78 * atten) * hemi * mix(0.86, 1.04, 1.0 - rough);
   col = applyCaustics(col, vWorld, N, uTime, L.y, uCaustic);
@@ -451,16 +465,21 @@ varying vec3 vWorld;
 varying vec3 vNormalW;
 void main() {
   float along = clamp(vUv.y, 0.0, 1.0);
-  float longFade = smoothstep(0.0, 0.08, along) * smoothstep(1.0, 0.42, along);
+  float longFade = smoothstep(0.0, 0.06, along) * smoothstep(1.0, 0.28, along);
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(cameraPosition - vWorld);
   float facing = abs(dot(N, V));
-  float core = pow(facing, 1.15);
-  float rim = pow(1.0 - facing, 2.4) * 0.22;
-  float pulse = 0.88 + 0.12 * sin(uTime * 9.0 + along * 8.0);
-  float a = (core * 0.85 + rim) * longFade * pulse * uOpacity;
-  if (a < 0.01) discard;
-  vec3 col = mix(vec3(0.35, 0.92, 1.0), vec3(0.78, 0.98, 1.0), core);
+  float fres = pow(1.0 - facing, 2.15);
+  float core = pow(facing, 1.55);
+  float rings = 0.5 + 0.5 * sin(along * 28.0 - uTime * 7.4);
+  rings = smoothstep(0.42, 0.92, rings);
+  float travel = 0.55 + 0.45 * sin(along * 9.0 - uTime * 4.6);
+  float scan = mix(0.35, 1.0, rings) * travel;
+  float sheen = 0.18 + 0.22 * sin(vUv.x * 18.0 + uTime * 2.2 + along * 6.0);
+  float a = (core * 0.34 + fres * 0.92 + sheen * 0.18) * scan * longFade * uOpacity;
+  if (a < 0.012) discard;
+  vec3 col = mix(vec3(0.18, 0.78, 0.92), vec3(0.72, 0.97, 1.0), fres);
+  col += vec3(0.12, 0.28, 0.34) * rings;
   gl_FragColor = vec4(col, a);
 }
 `

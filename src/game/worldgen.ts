@@ -6,7 +6,7 @@ function clamp01(v: number): number {
 
 export const WORLD_SIZE = 520
 export const WORLD_HALF = WORLD_SIZE / 2
-export const GRID = 384
+export const GRID = 192
 export const PLAY_RADIUS = 232
 export const WATER_Y = 0
 

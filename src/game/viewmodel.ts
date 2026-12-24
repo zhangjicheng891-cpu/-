@@ -26,7 +26,7 @@ export class Viewmodel {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     })
-    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.028, 4.6, 32, 10, true), this.beamMat)
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.03, 5.1, 48, 18, true), this.beamMat)
     this.beam.rotation.x = -Math.PI / 2
     this.beam.position.set(0, 0, -2.35)
 
@@ -40,6 +40,47 @@ export class Viewmodel {
     const scanner = assets?.clone('scanner_tool') ?? null
     this.usedGlb = Boolean(scanner)
     if (scanner) {
+      scanner.updateMatrixWorld(true)
+      const groups = new Map<string, THREE.Mesh[]>()
+      scanner.traverse((node) => {
+        const mesh = node as THREE.Mesh
+        if (!mesh.isMesh || mesh.name === 'StatusLed' || mesh.name === 'LensGlass') return
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+        const std = mat as THREE.MeshStandardMaterial
+        const key = `${mat?.name ?? ''}:${std?.map?.uuid ?? ''}:${std?.color?.getHexString?.() ?? ''}`
+        const list = groups.get(key) ?? []
+        list.push(mesh)
+        groups.set(key, list)
+      })
+      for (const meshes of groups.values()) {
+        if (meshes.length < 2) continue
+        const positions: number[] = []
+        const normals: number[] = []
+        const uvs: number[] = []
+        for (const mesh of meshes) {
+          const geo = mesh.geometry
+          const p = geo.getAttribute('position')
+          const n = geo.getAttribute('normal')
+          const uv = geo.getAttribute('uv')
+          const idx = geo.getIndex()
+          const push = (vi: number) => {
+            const v = new THREE.Vector3(p.getX(vi), p.getY(vi), p.getZ(vi)).applyMatrix4(mesh.matrixWorld)
+            positions.push(v.x, v.y, v.z)
+            if (n) normals.push(n.getX(vi), n.getY(vi), n.getZ(vi))
+            else normals.push(0, 1, 0)
+            if (uv) uvs.push(uv.getX(vi), uv.getY(vi))
+            else uvs.push(0, 0)
+          }
+          if (idx) for (let i = 0; i < idx.count; i++) push(idx.getX(i))
+          else for (let i = 0; i < p.count; i++) push(i)
+          mesh.parent?.remove(mesh)
+        }
+        const merged = new THREE.BufferGeometry()
+        merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+        merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+        merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+        scanner.add(new THREE.Mesh(merged, Array.isArray(meshes[0].material) ? meshes[0].material[0] : meshes[0].material))
+      }
       scanner.scale.setScalar(1.05)
       scanner.rotation.set(0.08, 0.18, 0.04)
       scanner.position.set(0.02, -0.02, 0.04)
@@ -96,7 +137,7 @@ export class Viewmodel {
     this.group.position.set(0.26 + this.swayX, -0.22 + this.swayY + Math.sin(opts.time * 2.2) * 0.006 * this.bob, -0.5)
     this.beamMat.uniforms.uTime.value = opts.time
     const opacity = this.beamMat.uniforms.uOpacity
-    opacity.value = THREE.MathUtils.lerp(opacity.value, opts.scanning ? 0.42 : 0, 1 - Math.exp(-dt * 8))
+    opacity.value = THREE.MathUtils.lerp(opacity.value, opts.scanning ? 0.72 : 0, 1 - Math.exp(-dt * 8))
     this.beam.visible = opacity.value > 0.01
     this.lamp.intensity = opts.lampOn ? 4.2 : 0
     this.ledMat.emissiveIntensity = opts.scanning ? 3.4 : 1.6
