@@ -358,7 +358,7 @@ void main() {
   float n = sin(vWorld.x * 0.21 + uTime * 0.55) * sin(vWorld.z * 0.17 - uTime * 0.4);
   float flicker = 0.72 + 0.28 * n;
   float view = abs(dot(normalize(vNormalW), normalize(cameraPosition - vWorld)));
-  float a = edge * fade * 0.08 * flicker * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
+  float a = edge * fade * 0.045 * flicker * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
   float dist = length(vWorld - cameraPosition);
   a *= exp(-uFogDensity * dist * 0.35);
   vec3 col = mix(vec3(0.78, 0.94, 1.0), uFogColor, 0.18);
@@ -393,6 +393,41 @@ void main() {
   float a = tex.a * vAlpha * uOpacity;
   if (a < 0.02) discard;
   gl_FragColor = vec4(uColor * tex.rgb, a);
+}
+`
+
+export const BEAM_VERT = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vWorld;
+varying vec3 vNormalW;
+void main() {
+  vUv = uv;
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`
+
+export const BEAM_FRAG = /* glsl */ `
+uniform float uOpacity;
+uniform float uTime;
+varying vec2 vUv;
+varying vec3 vWorld;
+varying vec3 vNormalW;
+void main() {
+  float along = clamp(vUv.y, 0.0, 1.0);
+  float longFade = smoothstep(0.0, 0.08, along) * smoothstep(1.0, 0.42, along);
+  vec3 N = normalize(vNormalW);
+  vec3 V = normalize(cameraPosition - vWorld);
+  float facing = abs(dot(N, V));
+  float core = pow(facing, 1.15);
+  float rim = pow(1.0 - facing, 2.4) * 0.22;
+  float pulse = 0.88 + 0.12 * sin(uTime * 9.0 + along * 8.0);
+  float a = (core * 0.85 + rim) * longFade * pulse * uOpacity;
+  if (a < 0.01) discard;
+  vec3 col = mix(vec3(0.35, 0.92, 1.0), vec3(0.78, 0.98, 1.0), core);
+  gl_FragColor = vec4(col, a);
 }
 `
 

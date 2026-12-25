@@ -87,6 +87,11 @@ export class Hud {
     el('lock-hint').classList.toggle('hidden', !on)
   }
 
+  setTouchToggleLabel(text: string): void {
+    const btn = document.getElementById('btn-touch-toggle')
+    if (btn) btn.textContent = text
+  }
+
   flashDamage(): void {
     const flash = el('damage-flash')
     flash.style.background = 'rgba(180, 10, 20, 0.28)'

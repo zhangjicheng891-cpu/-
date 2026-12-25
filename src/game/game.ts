@@ -10,6 +10,7 @@ import { World } from './world.ts'
 import { biomeAt } from './worldgen.ts'
 import { loadQuality, saveQuality, QUALITY_LABEL, type QualityTier } from './quality.ts'
 import type { HeroLibrary } from './assets.ts'
+import { isTouchCapable, TouchControls } from './touch.ts'
 
 type Mode = 'title' | 'playing' | 'paused' | 'inventory' | 'dead' | 'victory'
 
@@ -19,6 +20,11 @@ const WRECK_UNLOCK: { scan: string; blueprints: BlueprintId[]; part: boolean }[]
   { scan: 'wreckTrench', blueprints: ['depthModule'], part: true },
   { scan: 'wreckVent', blueprints: ['rescueBeacon'], part: false },
 ]
+
+function formatScanLabel(label: string): string {
+  const trimmed = label.replace(/^扫描\s*/, '').trim()
+  return trimmed ? `扫描 ${trimmed}` : '扫描中'
+}
 
 export class Game {
   private world: World
@@ -43,13 +49,21 @@ export class Game {
   private lastCrush = false
   private lastLowO2 = false
   private lastMoving = false
+  private touch: TouchControls
+  private touchPref: 'auto' | 'on' | 'off' = 'auto'
 
   constructor(canvas: HTMLCanvasElement, assets: HeroLibrary | null = null) {
     this.canvas = canvas
     this.hud.showLoading('正在生成海底陨坑…')
     this.world = new World(canvas, assets)
     this.entities = new Entities(this.world)
+    this.touch = new TouchControls({
+      onPause: () => this.togglePause(),
+      onTool: (tool) => this.selectTool(tool),
+      onAction: (code) => this.handleAction(code),
+    })
     this.bind()
+    this.syncTouchMode()
     this.hud.hideLoading()
     this.hud.showTitle()
     this.loop(this.last)
@@ -78,6 +92,7 @@ export class Game {
       document.getElementById('controls-help')?.classList.toggle('hidden')
     })
     document.getElementById('btn-mute')?.addEventListener('click', () => this.toggleMute())
+    document.getElementById('btn-touch-toggle')?.addEventListener('click', () => this.cycleTouchPref())
     document.getElementById('btn-close-inv')?.addEventListener('click', () => this.closeInventory())
     document.getElementById('quality-row')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button')
@@ -163,6 +178,7 @@ export class Game {
   }
 
   private requestLock(): void {
+    if (this.touch.enabled) return
     const req = this.canvas.requestPointerLock()
     if (req && typeof (req as Promise<void>).catch === 'function') {
       void (req as Promise<void>).catch(() => undefined)
@@ -172,6 +188,7 @@ export class Game {
   private onCanvasDown(e: MouseEvent): void {
     if (this.mode !== 'playing') return
     this.audio.unlock()
+    if (this.touch.enabled) return
     if (!this.pointerLocked) {
       this.requestLock()
       this.player.dragging = true
@@ -182,6 +199,7 @@ export class Game {
 
   private onMouse(e: MouseEvent): void {
     if (this.mode !== 'playing') return
+    if (this.touch.enabled) return
     if (this.pointerLocked) {
       this.player.look(e.movementX, e.movementY)
       return
@@ -191,6 +209,52 @@ export class Game {
       this.player.lastX = e.clientX
       this.player.lastY = e.clientY
     }
+  }
+
+  private cycleTouchPref(): void {
+    this.touchPref = this.touchPref === 'auto' ? 'on' : this.touchPref === 'on' ? 'off' : 'auto'
+    this.syncTouchMode()
+  }
+
+  private syncTouchMode(): void {
+    const autoOn = isTouchCapable()
+    const on = this.touchPref === 'on' || (this.touchPref === 'auto' && autoOn)
+    this.touch.setEnabled(on)
+    const label = this.touchPref === 'auto' ? `触控按钮：自动（${on ? '开' : '关'}）` : this.touchPref === 'on' ? '触控按钮：开' : '触控按钮：关'
+    this.hud.setTouchToggleLabel(label)
+  }
+
+  private selectTool(digit: '1' | '2' | '3'): void {
+    if (digit === '1') this.tool = 'hand'
+    if (digit === '2') this.tool = 'scan'
+    if (digit === '3') this.tool = this.inv.upgrades.headlamp ? 'light' : this.tool
+  }
+
+  private handleAction(code: string): void {
+    if (code === 'Tab') {
+      if (this.mode === 'inventory') this.closeInventory()
+      else if (this.mode === 'playing') this.openInventory()
+      return
+    }
+    if (this.mode !== 'playing') return
+    if (code === 'KeyE') this.interact()
+  }
+
+  private togglePause(): void {
+    if (this.mode === 'inventory') this.closeInventory()
+    else if (this.mode === 'paused') this.resume()
+    else if (this.mode === 'playing') {
+      this.mode = 'paused'
+      this.hud.setPaused(true)
+      document.exitPointerLock()
+    }
+  }
+
+  private activeKeys(): Set<string> {
+    if (!this.touch.enabled) return this.keys
+    const merged = new Set(this.keys)
+    for (const code of this.touch.state.keys) merged.add(code)
+    return merged
   }
 
   private onKey(e: KeyboardEvent, down: boolean): void {
@@ -204,13 +268,7 @@ export class Game {
     if (this.mode === 'title') return
 
     if (e.code === 'Escape') {
-      if (this.mode === 'inventory') this.closeInventory()
-      else if (this.mode === 'paused') this.resume()
-      else if (this.mode === 'playing') {
-        this.mode = 'paused'
-        this.hud.setPaused(true)
-        document.exitPointerLock()
-      }
+      this.togglePause()
       return
     }
 
@@ -224,9 +282,9 @@ export class Game {
 
     if (this.mode !== 'playing') return
 
-    if (e.code === 'Digit1') this.tool = 'hand'
-    if (e.code === 'Digit2' || e.code === 'KeyF') this.tool = 'scan'
-    if (e.code === 'Digit3') this.tool = this.inv.upgrades.headlamp ? 'light' : this.tool
+    if (e.code === 'Digit1') this.selectTool('1')
+    if (e.code === 'Digit2' || e.code === 'KeyF') this.selectTool('2')
+    if (e.code === 'Digit3') this.selectTool('3')
     if (e.code === 'KeyL' && this.inv.upgrades.headlamp) {
       this.headlampOn = !this.headlampOn
       this.world.headlamp.intensity = this.headlampOn ? 3.4 : 0
@@ -328,7 +386,7 @@ export class Game {
   }
 
   private updateScan(dt: number, target: Interactable | null): void {
-    const scanning = this.tool === 'scan' || this.keys.has('KeyF')
+    const scanning = this.tool === 'scan' || this.activeKeys().has('KeyF')
     if (!scanning || !target?.scanId) {
       this.scanTarget = null
       this.scanProgress = 0
@@ -341,7 +399,7 @@ export class Game {
     }
     this.scanProgress += dt / 2.1
     this.audio.scanner()
-    this.hud.setScan(Math.min(1, this.scanProgress), `扫描 ${target.label}`)
+    this.hud.setScan(Math.min(1, this.scanProgress), formatScanLabel(target.label))
     if (this.scanProgress >= 1 && target.scanId) {
       const first = !this.inv.scanned.has(target.scanId)
       this.inv.scanned.add(target.scanId)
@@ -399,12 +457,17 @@ export class Game {
       })
     }
 
+    this.touch.setPlayVisible(this.mode === 'playing')
     this.world.render()
     requestAnimationFrame(this.loop)
   }
 
   private tickPlay(dt: number): void {
-    const move = this.player.update(dt, this.keys, this.world, this.inv.upgrades.swimFins)
+    if (this.touch.enabled) {
+      const look = this.touch.consumeLook()
+      if (look.dx || look.dy) this.player.look(look.dx, look.dy)
+    }
+    const move = this.player.update(dt, this.activeKeys(), this.world, this.inv.upgrades.swimFins)
     this.player.applyCamera(this.world.camera)
     const depth = this.player.insidePod ? 0 : Math.max(0, -this.player.pos.y)
     const biome = biomeAt(this.player.pos.x, this.player.pos.z, this.world.sampleHeight(this.player.pos.x, this.player.pos.z))
@@ -428,7 +491,7 @@ export class Game {
     this.lastCrush = surv.crush
     this.lastLowO2 = surv.lowO2
     this.lastMoving = move.swimming
-    const scanning = this.tool === 'scan' || this.keys.has('KeyF')
+    const scanning = this.tool === 'scan' || this.activeKeys().has('KeyF')
     this.world.updatePlayView({
       dt,
       time: this.time,
@@ -453,8 +516,20 @@ export class Game {
     else {
       this.hud.setScan(null)
       if (target) {
-        const key = target.kind === 'scan' ? '靠近后按 2 / F 扫描' : `[E] ${target.label}`
-        this.hud.setPrompt(target.kind === 'resource' ? `[E] 采集 ${ITEM_NAME[target.item ?? 'titanium']}` : key)
+        const key = target.kind === 'scan'
+          ? this.touch.enabled
+            ? '靠近后点 2 扫描'
+            : '靠近后按 2 / F 扫描'
+          : this.touch.enabled
+            ? `互动 ${target.label}`
+            : `[E] ${target.label}`
+        this.hud.setPrompt(
+          target.kind === 'resource'
+            ? this.touch.enabled
+              ? `采集 ${ITEM_NAME[target.item ?? 'titanium']}`
+              : `[E] 采集 ${ITEM_NAME[target.item ?? 'titanium']}`
+            : key,
+        )
       } else this.hud.setPrompt(null)
     }
 
@@ -481,7 +556,7 @@ export class Game {
       lowO2: surv.lowO2,
       beacons: this.player.insidePod ? [{ label: '救生舱内部', angle: 0 }] : beacons,
     })
-    this.hud.setLockHint(!this.pointerLocked)
+    this.hud.setLockHint(!this.pointerLocked && !this.touch.enabled)
 
     if (this.survival.dead) {
       this.mode = 'dead'
@@ -522,6 +597,19 @@ export class Game {
       setTitle: () => {
         this.mode = 'title'
         this.hud.showTitle()
+      },
+      setTool: (tool: 'hand' | 'scan' | 'light') => {
+        this.tool = tool
+      },
+      forceTouch: (on: boolean) => {
+        this.touchPref = on ? 'on' : 'off'
+        this.syncTouchMode()
+      },
+      place: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
+        this.player.pos.set(x, y, z)
+        this.player.yaw = yaw
+        this.player.pitch = pitch
+        this.player.vel.set(0, 0, 0)
       },
     }
     ;(window as unknown as { __SHENLAN__: typeof api }).__SHENLAN__ = api

@@ -21,6 +21,7 @@ html, body {
   color: var(--text);
   font-family: var(--sans);
   user-select: none;
+  touch-action: none;
 }
 
 #view {
@@ -38,6 +39,7 @@ html, body {
   place-items: center;
   background: radial-gradient(ellipse at center, rgba(2, 20, 30, 0.08), rgba(1, 8, 14, 0.28));
   z-index: 20;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 #title-screen {
@@ -146,11 +148,11 @@ button.ghost, .tab {
 }
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-#hud button, #inventory-panel, #pause-menu, #title-screen, #death-screen, #victory-screen { pointer-events: auto; }
+#hud button, #inventory-panel, #pause-menu, #title-screen, #death-screen, #victory-screen, #touch-controls { pointer-events: auto; }
 
 .hud-top {
   position: absolute;
-  top: 16px;
+  top: calc(16px + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -259,8 +261,8 @@ button.ghost, .tab {
 
 .vitals {
   position: absolute;
-  left: 16px;
-  bottom: 16px;
+  left: calc(16px + env(safe-area-inset-left));
+  bottom: calc(16px + env(safe-area-inset-bottom));
   width: min(280px, calc(100vw - 32px));
   padding: 12px;
   border-radius: 16px;
@@ -282,8 +284,8 @@ button.ghost, .tab {
 
 .hud-tools {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
   display: flex;
   gap: 8px;
   padding: 8px;
@@ -298,9 +300,9 @@ button.ghost, .tab {
 .hud-tools span.active { color: #03202a; background: var(--cyan); }
 
 .toast { bottom: 108px; }
-.warn { top: 96px; color: #ffe1e1; border-color: rgba(255, 107, 107, 0.45); }
-.warn.bound { top: 140px; color: #ffe9b8; }
-.warn.o2 { top: 184px; }
+.warn { top: calc(96px + env(safe-area-inset-top)); color: #ffe1e1; border-color: rgba(255, 107, 107, 0.45); }
+.warn.bound { top: calc(140px + env(safe-area-inset-top)); color: #ffe9b8; }
+.warn.o2 { top: calc(184px + env(safe-area-inset-top)); }
 .lock-hint {
   bottom: 18px;
   color: #e8f7fb;
@@ -377,9 +379,114 @@ button.ghost, .tab {
 
 #loading-text { min-height: 1.4em; }
 
+#touch-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+}
+.touch-look {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 58%;
+  height: 100%;
+  pointer-events: auto;
+}
+.touch-stick {
+  position: absolute;
+  left: calc(18px + env(safe-area-inset-left));
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  border: 1px solid rgba(140, 230, 240, 0.35);
+  background: rgba(4, 18, 28, 0.38);
+  pointer-events: auto;
+}
+.touch-stick i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(62, 224, 234, 0.55);
+  transform: translate(-50%, -50%);
+}
+.touch-actions, .touch-hotbar {
+  position: absolute;
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+.touch-actions {
+  right: calc(14px + env(safe-area-inset-right));
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  flex-direction: column;
+}
+.touch-hotbar {
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+}
+.touch-actions button, .touch-hotbar button {
+  margin: 0;
+  min-width: 52px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: rgba(6, 28, 40, 0.62);
+  color: #e8f7fb;
+  border: 1px solid rgba(140, 230, 240, 0.35);
+}
+.touch-actions button.active, .touch-hotbar button.active {
+  background: rgba(62, 224, 234, 0.35);
+}
+.rotate-tip {
+  display: none;
+  position: fixed;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(4, 18, 28, 0.78);
+  border: 1px solid var(--line);
+  color: #d7f6fb;
+  font-size: 12px;
+  pointer-events: none;
+}
+body.touch-mode .hud-tools { display: none; }
+body.touch-mode .lock-hint { display: none !important; }
+body.touch-mode .vitals { bottom: calc(148px + env(safe-area-inset-bottom)); }
+
 @media (max-width: 720px) {
   .hud-top { width: calc(100vw - 20px); }
   .compass { width: 58vw; }
   .hud-tools { right: 10px; bottom: 10px; }
   .vitals { left: 10px; bottom: 10px; }
+}
+
+@media (max-height: 430px) {
+  .hud-top {
+    top: calc(8px + env(safe-area-inset-top));
+    gap: 8px;
+    left: calc(10px + env(safe-area-inset-left));
+    transform: none;
+    width: calc(100vw - 220px);
+  }
+  .compass { height: 48px; width: min(360px, 48vw); }
+  .depth-box { padding: 4px 8px; min-width: 96px; }
+  .depth-box strong { font-size: 16px; }
+  .vitals { padding: 8px; width: min(200px, 34vw); bottom: calc(118px + env(safe-area-inset-bottom)); }
+  .vital { font-size: 11px; grid-template-columns: 32px 1fr 28px; }
+  .touch-stick { width: 96px; height: 96px; }
+  .touch-actions { right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .touch-actions button { padding: 7px 10px; min-width: 78px; }
+  .touch-hotbar { top: calc(8px + env(safe-area-inset-top)); }
+  .scan-wrap { top: calc(50% + 42px); }
+}
+
+@media (orientation: portrait) and (max-width: 720px) {
+  .rotate-tip { display: block; }
 }

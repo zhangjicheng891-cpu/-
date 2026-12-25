@@ -16,6 +16,10 @@ dist-ssr
 __pycache__/
 *.pyc
 
+# Packaged desktop output
+release
+build/ios
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

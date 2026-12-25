@@ -22,7 +22,7 @@ import {
   WATER_FRAG,
   WATER_VERT,
 } from './shaders.ts'
-import { createTextureLibrary, applyPbr, type TextureLibrary } from './textures.ts'
+import { createTextureLibrary, applyPbr, makeConsoleScreen, type TextureLibrary } from './textures.ts'
 import {
   createAnemoneGeometry,
   createArchGeometry,
@@ -320,7 +320,7 @@ export class World {
       underwater: opts.underwater,
       lowO2: opts.lowO2,
       crush: opts.crush,
-      droplet: opts.underwater ? 0.08 : 0,
+      droplet: opts.underwater ? 0.025 : 0,
     })
   }
 
@@ -471,9 +471,20 @@ export class World {
     if (hull) {
       hull.traverse((node) => {
         const mesh = node as THREE.Mesh
-        if (mesh.isMesh) {
-          mesh.castShadow = true
-          mesh.receiveShadow = true
+        if (!mesh.isMesh) return
+        mesh.castShadow = true
+        mesh.receiveShadow = true
+        const hullName = /^(Hull|Pontoon|Antenna)/.test(mesh.name)
+        if (!hullName) return
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+        for (const mat of mats) {
+          const std = mat as THREE.MeshStandardMaterial
+          if (!std?.isMeshStandardMaterial) continue
+          std.transparent = false
+          std.opacity = 1
+          std.depthWrite = true
+          std.side = THREE.FrontSide
+          std.needsUpdate = true
         }
       })
       const beacon = hull.getObjectByName('beacon')
@@ -505,7 +516,9 @@ export class World {
     const consoleMesh = this.assets?.clone('console') ?? null
     const locker = this.assets?.clone('storage_locker') ?? null
     if (!fab && !consoleMesh && !locker) {
-      return this.assets?.clone('lifepod_interior_props') ?? null
+      const fallback = this.assets?.clone('lifepod_interior_props') ?? null
+      if (fallback) this.dressConsoleScreens(fallback)
+      return fallback
     }
     const g = new THREE.Group()
     if (fab) {
@@ -513,6 +526,7 @@ export class World {
       g.add(fab)
     }
     if (consoleMesh) {
+      this.dressConsoleScreens(consoleMesh)
       consoleMesh.position.set(-2.15, 0, 0.35)
       consoleMesh.rotation.y = Math.PI / 2
       g.add(consoleMesh)
@@ -523,6 +537,48 @@ export class World {
       g.add(locker)
     }
     return g
+  }
+
+  private dressConsoleScreens(root: THREE.Object3D): void {
+    const radar = makeConsoleScreen('radar')
+    const vitals = makeConsoleScreen('vitals')
+    const apply = (name: string, map: THREE.CanvasTexture) => {
+      const node = root.getObjectByName(name) as THREE.Mesh | undefined
+      if (!node?.isMesh) return
+      const src = node.material as THREE.MeshStandardMaterial
+      const mat = src.clone()
+      mat.map = map
+      mat.emissiveMap = map
+      mat.emissive = new THREE.Color(0x9ef6ff)
+      mat.emissiveIntensity = 1.15
+      mat.color = new THREE.Color(0xffffff)
+      mat.roughness = 0.22
+      mat.metalness = 0.05
+      mat.toneMapped = true
+      mat.needsUpdate = true
+      node.material = mat
+
+      const makePanel = (z: number) => {
+        const panel = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.62, 0.34),
+          new THREE.MeshBasicMaterial({
+            map,
+            toneMapped: false,
+            side: THREE.DoubleSide,
+            depthTest: false,
+            depthWrite: false,
+          }),
+        )
+        panel.name = `${name}Display`
+        panel.position.z = z
+        panel.renderOrder = 3
+        node.add(panel)
+      }
+      makePanel(0.022)
+      makePanel(-0.022)
+    }
+    apply('ScreenL', radar)
+    apply('ScreenR', vitals)
   }
 
   private coralMat(color: number, emissive = 0x000000, emit = 0): THREE.MeshStandardMaterial {
@@ -870,13 +926,13 @@ export class World {
   private buildBubbles(): { points: THREE.Points; vel: Float32Array } {
     const count = Math.round(180 * this.quality.particleScale)
     const vel = new Float32Array(count)
-    const points = this.makePoints(count, this.textures.bubble, 0xd8fbff, 0.85, (i, pos, sizes, phases) => {
+    const points = this.makePoints(count, this.textures.bubble, 0xd8fbff, 0.42, (i, pos, sizes, phases) => {
       const x = randRange(-70, 70)
       const z = randRange(-70, 70)
       pos[i * 3] = x
       pos[i * 3 + 1] = randRange(terrainHeight(x, z) + 0.5, -0.4)
       pos[i * 3 + 2] = z
-      sizes[i] = randRange(0.035, 0.085)
+      sizes[i] = randRange(0.018, 0.042)
       phases[i] = Math.random() * Math.PI * 2
       vel[i] = randRange(0.55, 1.7)
     })
@@ -886,11 +942,11 @@ export class World {
 
   private buildPlankton(): THREE.Points {
     const count = Math.round(420 * this.quality.particleScale)
-    const points = this.makePoints(count, this.textures.plankton, 0xc8f4ff, 0.45, (i, pos, sizes, phases) => {
+    const points = this.makePoints(count, this.textures.plankton, 0xc8f4ff, 0.28, (i, pos, sizes, phases) => {
       pos[i * 3] = randRange(-80, 80)
       pos[i * 3 + 1] = randRange(-28, -1)
       pos[i * 3 + 2] = randRange(-80, 80)
-      sizes[i] = randRange(0.05, 0.14)
+      sizes[i] = randRange(0.028, 0.07)
       phases[i] = Math.random() * Math.PI * 2
     })
     this.scene.add(points)

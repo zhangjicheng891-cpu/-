@@ -2,8 +2,13 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="深蓝漂流" />
+    <meta name="theme-color" content="#021018" />
     <meta name="description" content="《深蓝漂流》——第一人称海底探索生存游戏。在沉睡的陨坑海域中采集、扫描、制造，修复救援信标。" />
     <title>深蓝漂流</title>
   </head>
@@ -95,6 +100,27 @@
       <div id="crush-vignette"></div>
     </div>
 
+    <div id="touch-controls" class="hidden">
+      <div id="touch-look" class="touch-look"></div>
+      <div id="touch-stick" class="touch-stick">
+        <i id="touch-knob"></i>
+      </div>
+      <div class="touch-actions">
+        <button type="button" id="btn-touch-up">上浮</button>
+        <button type="button" id="btn-touch-down">下潜</button>
+        <button type="button" id="btn-touch-use">互动/采集</button>
+        <button type="button" id="btn-touch-inv">背包</button>
+      </div>
+      <div class="touch-hotbar">
+        <button type="button" data-touch-tool="1">1</button>
+        <button type="button" data-touch-tool="2">2</button>
+        <button type="button" data-touch-tool="3">3</button>
+        <button type="button" id="btn-touch-pause">暂停</button>
+      </div>
+    </div>
+
+    <div id="rotate-tip" class="rotate-tip">建议将手机横过来游玩，视野更完整</div>
+
     <div id="pause-menu" class="overlay hidden">
       <div class="panel glass">
         <h2>已暂停</h2>
@@ -102,6 +128,7 @@
         <button id="btn-restart" type="button">重新开始</button>
         <button id="btn-controls" type="button">操作说明</button>
         <button id="btn-mute" type="button">静音开关</button>
+        <button id="btn-touch-toggle" type="button">触控按钮：自动</button>
         <div class="quality-block">
           <p class="quality-label">画质设置</p>
           <div id="quality-row" class="quality-row">
@@ -114,6 +141,7 @@
           <p>WASD 游动，Shift 加速，Space 上浮 / 跃出水面，C 或 Ctrl 下潜。</p>
           <p>E 采集、捕捉、进入救生舱。F 或 2 扫描。Tab / I 打开背包与图鉴。</p>
           <p>制造台位于救生舱内。L 开关头灯。M 静音。Esc 暂停。</p>
+          <p>触控设备可用左侧摇杆移动，右侧滑动环视，并用屏幕按钮上浮、下潜、互动与打开背包。</p>
         </div>
       </div>
     </div>
