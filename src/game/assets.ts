@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
 export const HERO_ASSET_IDS = [
@@ -12,7 +11,6 @@ export const HERO_ASSET_IDS = [
   'jellyfish',
   'thermal_vent',
   'stalker',
-  'leviathan',
   'wreckage_pod',
 ] as const
 
@@ -29,7 +27,6 @@ export const HERO_MANIFEST: Record<HeroAssetId, string> = {
   jellyfish: 'models/jellyfish.glb',
   thermal_vent: 'models/thermal_vent.glb',
   stalker: 'models/stalker.glb',
-  leviathan: 'models/leviathan.glb',
   wreckage_pod: 'models/wreckage_pod.glb',
 }
 
@@ -65,12 +62,22 @@ function enhanceMaterials(root: THREE.Object3D): void {
       const std = mat as THREE.MeshStandardMaterial
       if (!std || !('isMeshStandardMaterial' in std) || !std.isMeshStandardMaterial) continue
       std.envMapIntensity = Math.max(std.envMapIntensity ?? 1, 1.05)
+      if (std.normalMap) {
+        std.normalScale = std.normalScale ?? new THREE.Vector2(1, 1)
+        std.normalScale.set(1.05, 1.05)
+      }
       if (std.emissive && std.emissiveIntensity > 0) {
         std.toneMapped = true
       }
-      if (std.transparent || std.opacity < 0.99) {
+      const glassLike = /glass|jelly|holo|tentacle|bell/i.test(std.name) || /glass|jelly|holo|tentacle|bell/i.test(mesh.name)
+      if ((std.transparent || std.opacity < 0.99) && glassLike) {
         std.depthWrite = std.opacity > 0.85
         std.side = THREE.DoubleSide
+      } else {
+        std.transparent = false
+        std.opacity = 1
+        std.depthWrite = true
+        std.side = THREE.FrontSide
       }
       std.needsUpdate = true
     }
@@ -138,9 +145,6 @@ async function loadOne(
 
 export async function loadHeroAssets(onProgress?: (text: string) => void): Promise<HeroLibrary> {
   const loader = new GLTFLoader()
-  const draco = new DRACOLoader()
-  draco.setDecoderPath(assetUrl('draco/'))
-  loader.setDRACOLoader(draco)
 
   const records: AssetLoadRecord[] = []
   const scenes = new Map<HeroAssetId, THREE.Group>()
@@ -154,7 +158,6 @@ export async function loadHeroAssets(onProgress?: (text: string) => void): Promi
       onProgress?.(`正在装载英雄模型 ${done}/${HERO_ASSET_IDS.length}…`)
     }),
   )
-  draco.dispose()
   records.sort((a, b) => a.id.localeCompare(b.id))
   return new LoadedHeroLibrary(records, scenes)
 }

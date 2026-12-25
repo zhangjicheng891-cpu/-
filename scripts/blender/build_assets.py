@@ -16,6 +16,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from common import export_glb, reset_scene, triangle_count  # noqa: E402
+from textures_pbr import bake_all  # noqa: E402
 from hero_creatures import build_jellyfish, build_leviathan, build_stalker  # noqa: E402
 from hero_pod import (  # noqa: E402
     build_console,
@@ -44,6 +45,17 @@ JOBS = [
 
 
 def main() -> int:
+    print("[bake] synthesizing PBR texture sets…")
+    try:
+        baked = bake_all()
+    except ImportError:
+        from textures_pbr import maps as load_maps
+
+        baked = load_maps()
+        print("  (using pre-baked tex_cache; Blender Python has no Pillow)")
+    for key, maps in baked.items():
+        sizes = ", ".join(f"{k}={os.path.getsize(v) // 1024}KiB" for k, v in maps.items())
+        print(f"  {key}: {sizes}")
     reports = []
     failed = 0
     for filename, builder in JOBS:

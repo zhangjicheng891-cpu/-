@@ -32,6 +32,14 @@ html, body {
 
 .hidden { display: none !important; }
 
+.credits-line {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.credits-line a { color: var(--cyan); }
+
 .overlay {
   position: fixed;
   inset: 0;
@@ -152,7 +160,7 @@ button.ghost, .tab {
 
 .hud-top {
   position: absolute;
-  top: calc(16px + env(safe-area-inset-top));
+  top: calc(8px + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -162,7 +170,7 @@ button.ghost, .tab {
 
 .compass {
   width: min(420px, 56vw);
-  height: 64px;
+  height: 52px;
   border-radius: 16px;
   position: relative;
   overflow: hidden;

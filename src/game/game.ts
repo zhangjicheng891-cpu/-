@@ -10,6 +10,7 @@ import { World } from './world.ts'
 import { biomeAt } from './worldgen.ts'
 import { loadQuality, saveQuality, QUALITY_LABEL, type QualityTier } from './quality.ts'
 import type { HeroLibrary } from './assets.ts'
+import { faceMinusZ, type Cc0Library } from './cc0.ts'
 import { isTouchCapable, TouchControls } from './touch.ts'
 
 type Mode = 'title' | 'playing' | 'paused' | 'inventory' | 'dead' | 'victory'
@@ -51,11 +52,12 @@ export class Game {
   private lastMoving = false
   private touch: TouchControls
   private touchPref: 'auto' | 'on' | 'off' = 'auto'
+  private shotLock = false
 
-  constructor(canvas: HTMLCanvasElement, assets: HeroLibrary | null = null) {
+  constructor(canvas: HTMLCanvasElement, assets: HeroLibrary | null = null, cc0: Cc0Library | null = null) {
     this.canvas = canvas
     this.hud.showLoading('正在生成海底陨坑…')
-    this.world = new World(canvas, assets)
+    this.world = new World(canvas, assets, cc0)
     this.entities = new Entities(this.world)
     this.touch = new TouchControls({
       onPause: () => this.togglePause(),
@@ -287,7 +289,7 @@ export class Game {
     if (e.code === 'Digit3') this.selectTool('3')
     if (e.code === 'KeyL' && this.inv.upgrades.headlamp) {
       this.headlampOn = !this.headlampOn
-      this.world.headlamp.intensity = this.headlampOn ? 3.4 : 0
+      this.world.headlamp.intensity = this.headlampOn ? 4.8 : 0
       this.hud.toast(this.headlampOn ? '头灯已开启' : '头灯已关闭')
     }
     if (e.code === 'KeyE') this.interact()
@@ -425,7 +427,7 @@ export class Game {
       this.world.updateTitleCamera(this.time)
       this.world.updateAtmosphere(dt, cam.position.y, cam.position.x, cam.position.z, false)
       this.world.updateDecor(dt, this.time)
-      this.entities.update(dt, cam.position, false)
+      this.entities.update(dt, cam.position, false, false)
       this.world.updatePlayView({
         dt,
         time: this.time,
@@ -458,7 +460,7 @@ export class Game {
     }
 
     this.touch.setPlayVisible(this.mode === 'playing')
-    this.world.render()
+    this.world.render(this.player.insidePod && this.mode !== 'title')
     requestAnimationFrame(this.loop)
   }
 
@@ -467,27 +469,31 @@ export class Game {
       const look = this.touch.consumeLook()
       if (look.dx || look.dy) this.player.look(look.dx, look.dy)
     }
-    const move = this.player.update(dt, this.activeKeys(), this.world, this.inv.upgrades.swimFins)
+    const move = this.shotLock
+      ? { swimming: false, nearBound: false, splashed: false }
+      : this.player.update(dt, this.activeKeys(), this.world, this.inv.upgrades.swimFins)
     this.player.applyCamera(this.world.camera)
     const depth = this.player.insidePod ? 0 : Math.max(0, -this.player.pos.y)
     const biome = biomeAt(this.player.pos.x, this.player.pos.z, this.world.sampleHeight(this.player.pos.x, this.player.pos.z))
     this.world.updateAtmosphere(dt, this.world.camera.position.y, this.player.pos.x, this.player.pos.z, this.player.insidePod)
     this.world.updateDecor(dt, this.time)
 
-    const threat = this.entities.update(dt, this.player.pos, this.player.insidePod)
-    if (threat.hit > 0) {
+    const threat = this.entities.update(dt, this.player.pos, this.player.insidePod, this.shotLock)
+    if (threat.hit > 0 && !this.shotLock) {
       this.survival.hurt(threat.hit, '被深海掠食者撕咬，生命信号中断。')
       this.hud.flashDamage()
     }
     if (threat.roar > 0.15) this.audio.roar(this.time, threat.roar)
 
-    const surv = this.survival.update(dt, {
-      underwater: this.player.underwater,
-      nearPod: this.player.nearPod(),
-      insidePod: this.player.insidePod,
-      depth,
-      inv: this.inv,
-    })
+    const surv = this.shotLock
+      ? { crush: false, lowO2: false }
+      : this.survival.update(dt, {
+          underwater: this.player.underwater,
+          nearPod: this.player.nearPod(),
+          insidePod: this.player.insidePod,
+          depth,
+          inv: this.inv,
+        })
     this.lastCrush = surv.crush
     this.lastLowO2 = surv.lowO2
     this.lastMoving = move.swimming
@@ -512,7 +518,11 @@ export class Game {
     if (surv.crush) this.audio.warnDepth(this.time)
 
     const target = this.entities.nearest(this.player.pos, this.player.yaw, this.player.pitch, this.player.insidePod)
-    if (this.tool === 'scan') this.updateScan(dt, target)
+    if (this.shotLock) {
+      this.hud.setScan(null)
+      this.hud.setPrompt(null)
+      this.hud.setLockHint(false)
+    } else if (this.tool === 'scan') this.updateScan(dt, target)
     else {
       this.hud.setScan(null)
       if (target) {
@@ -556,7 +566,7 @@ export class Game {
       lowO2: surv.lowO2,
       beacons: this.player.insidePod ? [{ label: '救生舱内部', angle: 0 }] : beacons,
     })
-    this.hud.setLockHint(!this.pointerLocked && !this.touch.enabled)
+    this.hud.setLockHint(!this.shotLock && !this.pointerLocked && !this.touch.enabled)
 
     if (this.survival.dead) {
       this.mode = 'dead'
@@ -586,7 +596,17 @@ export class Game {
         won: this.won,
         quality: this.quality,
         assets: this.world.assets?.records ?? [],
+        cc0: this.world.cc0?.records ?? [],
+        landmarks: this.world.landmarks,
+        fauna: this.world.faunaSnapshot(),
         scannerGlb: this.world.viewmodel.usedGlb,
+        triangles: this.world.lastTriangles,
+        calls: this.world.lastCalls,
+        frames: this.world.frames,
+        leviathan: (() => {
+          const p = this.entities.predators.find((pred) => pred.kind === 'leviathan')
+          return p ? { x: p.mesh.position.x, y: p.mesh.position.y, z: p.mesh.position.z } : null
+        })(),
       }),
       look: (yaw: number, pitch: number) => {
         this.player.yaw = yaw
@@ -606,12 +626,105 @@ export class Game {
         this.syncTouchMode()
       },
       place: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
+        this.player.insidePod = false
         this.player.pos.set(x, y, z)
         this.player.yaw = yaw
         this.player.pitch = pitch
         this.player.vel.set(0, 0, 0)
       },
+      shot: (name: string) => this.applyShot(name),
     }
     ;(window as unknown as { __SHENLAN__: typeof api }).__SHENLAN__ = api
+  }
+
+  private applyShot(name: string): void {
+    this.hud.hideLoading()
+    this.mode = 'playing'
+    this.hud.showPlay()
+    this.hud.setPaused(false)
+    this.player.insidePod = false
+    this.tool = 'hand'
+    this.shotLock = true
+    this.world.shotFreeze = false
+    this.forceTouchPublic(name === 'mobile')
+    const h = (x: number, z: number) => this.world.sampleHeight(x, z)
+    const lookAt = (tx: number, ty: number, tz: number) => {
+      const dx = tx - this.player.pos.x
+      const dy = ty - this.player.pos.y
+      const dz = tz - this.player.pos.z
+      this.player.yaw = Math.atan2(-dx, -dz)
+      this.player.pitch = Math.atan2(dy, Math.hypot(dx, dz))
+    }
+    if (name === 'title') {
+      this.mode = 'title'
+      this.hud.showTitle()
+      this.shotLock = false
+      return
+    }
+    if (name === 'safe') {
+      this.player.pos.set(8, h(8, 12) + 2.8, 12)
+      this.player.yaw = 0.55
+      this.player.pitch = -0.18
+    } else if (name === 'scanner') {
+      this.tool = 'scan'
+      this.world.parkFaunaAway()
+      this.player.pos.set(-14, h(-14, 28) + 3.1, 28)
+      lookAt(4, h(4, 16) + 1.4, 16)
+    } else if (name === 'kelp') {
+      this.player.pos.set(138, h(138, -8) + 7.4, -8)
+      this.player.yaw = Math.atan2(-(110 - 138), -(16 - -8))
+      this.player.pitch = 0.04
+    } else if (name === 'trench') {
+      const lev = this.entities.predators.find((p) => p.kind === 'leviathan')
+      if (lev) {
+        const y = h(184, 12) + 8.2
+        lev.mesh.position.set(184, y, 12)
+        lev.home.copy(lev.mesh.position)
+        lev.radius = 0
+        lev.speed = 0
+        faceMinusZ(lev.mesh, new THREE.Vector3(184, y, -4))
+      }
+      this.world.parkFaunaAway(true)
+      this.player.pos.set(158, h(158, 12) + 5.4, 12)
+      lookAt(176, h(176, 14) + 4.0, 13)
+    } else if (name === 'leviathan') {
+      const lev = this.entities.predators.find((p) => p.kind === 'leviathan')
+      const x = 42
+      const z = -46
+      const y = h(x, z) + 8.6
+      if (lev) {
+        lev.mesh.position.set(x, y, z)
+        lev.home.set(x, y, z)
+        lev.radius = 0
+        lev.speed = 0
+        faceMinusZ(lev.mesh, new THREE.Vector3(x + 16, y, z))
+      }
+      this.world.parkFaunaAway()
+      this.player.pos.set(40, y + 1.4, -24)
+      lookAt(x - 1.5, y + 0.1, z)
+    } else if (name === 'fauna') {
+      this.world.parkFaunaShowcase()
+      this.player.pos.set(9.2, h(9.2, -5.5) + 4.6, -5.5)
+      lookAt(11.4, h(11.4, 12) + 5.4, 12)
+    } else if (name === 'shipwreck') {
+      this.world.parkFaunaAway()
+      this.player.pos.set(24.5, h(24.5, -34) + 4.2, -34)
+      lookAt(35.5, h(35.5, -22) + 2.4, -22)
+    } else if (name === 'interior') {
+      this.player.enterPod()
+      this.player.yaw = Math.PI - 0.18
+      this.player.pitch = 0.02
+      this.player.pos.set(-0.35, 399.28, -0.55)
+    } else if (name === 'mobile') {
+      this.player.pos.set(8, h(8, 16) + 3.2, 16)
+      this.player.yaw = 0.4
+      this.player.pitch = -0.1
+    }
+    this.player.vel.set(0, 0, 0)
+  }
+
+  private forceTouchPublic(on: boolean): void {
+    this.touchPref = on ? 'on' : 'off'
+    this.syncTouchMode()
   }
 }

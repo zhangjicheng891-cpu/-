@@ -1,6 +1,6 @@
 # Hero `.glb` drop-in folder
 
-The game loads these files through `src/game/assets.ts` with Three.js `GLTFLoader`.
+The game loads these files through `src/game/assets.ts` with Three.js `GLTFLoader`. Bundled hero files embed PBR maps (`baseColor`, `normal`, metallic-roughness, optional emissive).
 
 Vite `base` is `./`, so URLs resolve from `import.meta.env.BASE_URL`. That keeps subpath hosts, Capacitor, and Electron `file://` builds working.
 
@@ -35,7 +35,7 @@ Keep named nodes when you need animation hooks:
 
 ## Draco
 
-Uncompressed GLB is the default. If you drop a Draco-compressed `.glb`, also copy the Three.js Draco decoder files into `public/draco/` (`draco_decoder.js`, `draco_decoder.wasm`, `draco_wasm_wrapper.js`).
+Uncompressed GLB is the default. The current loader expects uncompressed `.glb` files and does not ship a Draco decoder.
 
 ## Rebuild the bundled sculpts
 

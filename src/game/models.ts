@@ -53,7 +53,17 @@ function displaceSphere(radius: number, width: number, height: number, amp: numb
 }
 
 export function createBrainCoralGeometry(): THREE.BufferGeometry {
-  return displaceSphere(1, 28, 20, 0.12, 2.4)
+  const geo = displaceSphere(1, 32, 22, 0.22, 3.1)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    const groove = Math.sin(x * 9.0 + z * 7.0) * Math.cos(z * 8.0 - x * 5.0)
+    pos.setXYZ(i, x * (1 + groove * 0.04), y * 0.78 + groove * 0.06, z * (1 + groove * 0.04))
+  }
+  geo.computeVertexNormals()
+  return geo
 }
 
 export function createRockGeometry(seed = 1): THREE.BufferGeometry {
@@ -129,20 +139,21 @@ export function createStaghornGeometry(): THREE.BufferGeometry {
 }
 
 export function createPlateCoralGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(1.35, 1.15, 0.12, 28, 3)
+  const geo = new THREE.CylinderGeometry(1.15, 0.95, 0.16, 28, 4)
   const pos = geo.getAttribute('position') as THREE.BufferAttribute
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i)
     const y = pos.getY(i)
     const z = pos.getZ(i)
     const r = Math.hypot(x, z)
-    const wave = Math.sin(r * 7.5) * 0.08 + fbm(x * 2.2, z * 2.2, 3) * 0.1
-    const rim = r > 1.05 ? (r - 1.05) * 0.35 : 0
-    pos.setY(i, y + wave + rim)
+    const wave = Math.sin(r * 9.5) * 0.1 + fbm(x * 2.6, z * 2.6, 3) * 0.12
+    const rim = r > 0.9 ? (r - 0.9) * 0.55 : 0
+    const lobe = Math.sin(Math.atan2(z, x) * 7.0) * 0.08
+    pos.setXYZ(i, x * (1 + lobe), y + wave + rim, z * (1 + lobe))
   }
   geo.computeVertexNormals()
-  const stem = new THREE.CylinderGeometry(0.16, 0.28, 0.55, 8)
-  stem.translate(0, -0.32, 0)
+  const stem = new THREE.CylinderGeometry(0.14, 0.26, 0.7, 8)
+  stem.translate(0, -0.4, 0)
   const merged = mergeGeometries([geo, stem])
   geo.dispose()
   stem.dispose()
@@ -321,26 +332,34 @@ export function createJellyGeometry(): THREE.Group {
 }
 
 export function createFishGeometry(kind: 'glow' | 'salt' = 'glow'): THREE.BufferGeometry {
-  const body = new THREE.SphereGeometry(0.28, 12, 10)
-  body.scale(kind === 'glow' ? 1.85 : 1.55, 0.62, 0.48)
-  const tail = new THREE.ConeGeometry(0.2, 0.38, 6)
+  const body = new THREE.SphereGeometry(0.28, 16, 12)
+  body.scale(kind === 'glow' ? 1.95 : 1.62, 0.58, 0.42)
+  const pos = body.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const t = THREE.MathUtils.clamp((x + 0.5) / 1.1, 0, 1)
+    pos.setY(i, pos.getY(i) * (0.72 + 0.28 * t))
+    pos.setZ(i, pos.getZ(i) * (0.7 + 0.3 * t))
+  }
+  body.computeVertexNormals()
+  const tail = new THREE.ConeGeometry(0.22, 0.46, 8)
   tail.rotateZ(Math.PI / 2)
-  tail.scale(1, 1.4, 0.18)
-  tail.translate(-0.52, 0, 0)
-  const dorsal = new THREE.ConeGeometry(0.08, 0.28, 5)
-  dorsal.scale(1.4, 1, 0.18)
-  dorsal.translate(0.02, 0.22, 0)
-  const pecL = new THREE.ConeGeometry(0.06, 0.22, 5)
+  tail.scale(1, 1.55, 0.12)
+  tail.translate(-0.58, 0, 0)
+  const dorsal = new THREE.ConeGeometry(0.07, 0.32, 6)
+  dorsal.scale(1.6, 1, 0.12)
+  dorsal.translate(0.02, 0.24, 0)
+  const pecL = new THREE.ConeGeometry(0.055, 0.26, 6)
   pecL.rotateX(Math.PI / 2)
-  pecL.rotateZ(0.6)
-  pecL.translate(0.08, -0.02, 0.16)
+  pecL.rotateZ(0.55)
+  pecL.translate(0.1, -0.02, 0.15)
   const pecR = pecL.clone()
   pecR.scale(1, 1, -1)
-  pecR.translate(0, 0, -0.32)
-  const eyeL = new THREE.SphereGeometry(0.045, 6, 6)
-  eyeL.translate(0.28, 0.06, 0.1)
+  pecR.translate(0, 0, -0.3)
+  const eyeL = new THREE.SphereGeometry(0.042, 8, 8)
+  eyeL.translate(0.3, 0.06, 0.09)
   const eyeR = eyeL.clone()
-  eyeR.translate(0, 0, -0.2)
+  eyeR.translate(0, 0, -0.18)
   const merged = mergeGeometries([body, tail, dorsal, pecL, pecR, eyeL, eyeR])
   body.dispose()
   tail.dispose()
@@ -349,6 +368,61 @@ export function createFishGeometry(kind: 'glow' | 'salt' = 'glow'): THREE.Buffer
   pecR.dispose()
   eyeL.dispose()
   eyeR.dispose()
+  return merged
+}
+
+export function createSeagrassGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(0.14, 1.35, 1, 5)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i)
+    const t = (y + 0.425) / 0.85
+    pos.setX(i, pos.getX(i) * (1.0 - t * 0.45))
+    pos.setZ(i, Math.sin(t * Math.PI) * 0.08)
+  }
+  geo.computeVertexNormals()
+  geo.translate(0, 0.68, 0)
+  return geo
+}
+
+export function createTubeSpongeGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  for (let i = 0; i < 5; i++) {
+    const h = 0.7 + (i % 3) * 0.28
+    const tube = new THREE.CylinderGeometry(0.07, 0.11, h, 8, 1, true)
+    tube.translate(Math.sin(i * 1.5) * 0.16, h * 0.5, Math.cos(i * 1.2) * 0.16)
+    parts.push(tube)
+    const rim = new THREE.TorusGeometry(0.075, 0.018, 6, 10)
+    rim.rotateX(Math.PI / 2)
+    rim.translate(Math.sin(i * 1.5) * 0.16, h, Math.cos(i * 1.2) * 0.16)
+    parts.push(rim)
+  }
+  const merged = mergeGeometries(parts)
+  for (const p of parts) p.dispose()
+  return merged
+}
+
+export function createTableCoralGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  for (let i = 0; i < 3; i++) {
+    const plate = new THREE.CylinderGeometry(0.85 - i * 0.12, 0.7 - i * 0.1, 0.07, 18, 2)
+    const pos = plate.getAttribute('position') as THREE.BufferAttribute
+    for (let k = 0; k < pos.count; k++) {
+      const x = pos.getX(k)
+      const z = pos.getZ(k)
+      pos.setY(k, pos.getY(k) + Math.sin(Math.hypot(x, z) * 8.0) * 0.04)
+    }
+    plate.computeVertexNormals()
+    plate.rotateZ(0.12 * (i - 1))
+    plate.rotateX(-0.08 * i)
+    plate.translate((i - 1) * 0.12, 0.28 + i * 0.22, (i % 2) * 0.08)
+    parts.push(plate)
+  }
+  const stem = new THREE.CylinderGeometry(0.08, 0.14, 0.4, 8)
+  stem.translate(0, 0.1, 0)
+  parts.push(stem)
+  const merged = mergeGeometries(parts)
+  for (const p of parts) p.dispose()
   return merged
 }
 
@@ -542,59 +616,172 @@ export function createLifepod(tex: TextureLibrary): THREE.Group {
   return g
 }
 
-export function createInterior(tex: TextureLibrary, props?: THREE.Object3D | null): THREE.Group {
+export function createInterior(
+  tex: TextureLibrary,
+  props?: THREE.Object3D | null,
+  deck?: { map: THREE.Texture; normalMap: THREE.Texture; roughnessMap: THREE.Texture; aoMap?: THREE.Texture } | null,
+  portalMap?: THREE.Texture | null,
+): THREE.Group {
   const g = new THREE.Group()
   const panel = new THREE.MeshStandardMaterial({
-    color: 0x7d939e,
-    metalness: 0.42,
-    roughness: 0.46,
+    color: 0x2a343c,
+    metalness: 0.7,
+    roughness: 0.42,
     side: THREE.BackSide,
     normalMap: tex.hull.normalMap,
-    envMapIntensity: 0.7,
+    envMapIntensity: 0.46,
   })
-  const room = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.7, 3.5, 20, 1, true), panel)
+  const room = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.7, 3.5, 24, 1, true), panel)
   const cap = new THREE.Mesh(
-    new THREE.SphereGeometry(3.7, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-    new THREE.MeshStandardMaterial({ color: 0x6d8490, side: THREE.BackSide, roughness: 0.55, metalness: 0.3 }),
+    new THREE.SphereGeometry(3.7, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+    new THREE.MeshStandardMaterial({
+      color: 0x171e24,
+      side: THREE.BackSide,
+      roughness: 0.55,
+      metalness: 0.46,
+      normalMap: tex.hull.normalMap,
+      envMapIntensity: 0.22,
+    }),
   )
   cap.position.y = 1.55
-  const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(3.65, 28),
-    new THREE.MeshStandardMaterial({ color: 0x2c3c46, roughness: 0.7, metalness: 0.2 }),
-  )
+  const floorMat = deck
+    ? new THREE.MeshStandardMaterial({
+        color: 0x6d767c,
+        map: deck.map,
+        normalMap: deck.normalMap,
+        roughnessMap: deck.roughnessMap,
+        aoMap: deck.aoMap ?? null,
+        metalness: 0.58,
+        roughness: 0.46,
+        envMapIntensity: 0.85,
+      })
+    : new THREE.MeshStandardMaterial({
+        color: 0x141a1e,
+        roughness: 0.78,
+        metalness: 0.32,
+        normalMap: tex.rock.normalMap,
+        envMapIntensity: 0.2,
+      })
+  if (deck) {
+    deck.map.repeat.set(6, 6)
+    deck.normalMap.repeat.set(6, 6)
+    deck.roughnessMap.repeat.set(6, 6)
+    deck.aoMap?.repeat.set(6, 6)
+    floorMat.normalScale = new THREE.Vector2(0.85, 0.85)
+  }
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(3.65, 48), floorMat)
   floor.rotation.x = -Math.PI / 2
   floor.position.y = -1.55
+  floor.receiveShadow = true
+  if (deck?.aoMap) {
+    floor.geometry.setAttribute('uv2', floor.geometry.getAttribute('uv'))
+  }
 
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2
-    const rib = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 3.2, 0.18),
-      new THREE.MeshStandardMaterial({ color: 0x4a6270, metalness: 0.5, roughness: 0.4 }),
-    )
-    rib.position.set(Math.cos(a) * 3.45, 0.05, Math.sin(a) * 3.45)
+  const ribMat = new THREE.MeshStandardMaterial({ color: 0x6a7884, metalness: 0.74, roughness: 0.32 })
+  const seamMat = new THREE.MeshStandardMaterial({ color: 0x4a5864, metalness: 0.68, roughness: 0.36 })
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2
+    if (Math.abs(Math.sin(a) - 1) < 0.16) continue
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.28, 0.22), ribMat)
+    rib.position.set(Math.cos(a) * 3.4, 0.05, Math.sin(a) * 3.4)
     rib.lookAt(0, 0.05, 0)
     g.add(rib)
   }
+  for (const y of [-1.05, -0.18, 0.72, 1.28]) {
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(3.38, 0.028, 6, 48), seamMat)
+    seam.rotation.x = Math.PI / 2
+    seam.position.y = y
+    g.add(seam)
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2
+    if (Math.abs(Math.sin(a) - 1) < 0.28) continue
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.62, 0.04), seamMat)
+    plate.position.set(Math.cos(a) * 3.36, 0.22, Math.sin(a) * 3.36)
+    plate.lookAt(0, 0.22, 0)
+    g.add(plate)
+  }
 
-  const viewport = new THREE.Mesh(
-    new THREE.CircleGeometry(0.7, 20),
-    new THREE.MeshStandardMaterial({ color: 0x1a6a78, emissive: 0x2aa8b8, emissiveIntensity: 0.55, metalness: 0.6, roughness: 0.15 }),
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x1a1e22, roughness: 0.7, metalness: 0.15 })
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 3.1, 6), cableMat)
+    cable.position.set(Math.cos(a) * 3.28, 0.1, Math.sin(a) * 3.28)
+    cable.rotation.z = Math.cos(a) * 0.15
+    g.add(cable)
+  }
+
+  const led = new THREE.Mesh(
+    new THREE.TorusGeometry(3.35, 0.035, 6, 40),
+    new THREE.MeshStandardMaterial({ color: 0xffb060, emissive: 0xff8a30, emissiveIntensity: 2.2, roughness: 0.35 }),
   )
-  viewport.position.set(0, 0.35, 3.55)
-  viewport.rotation.y = Math.PI
+  led.rotation.x = Math.PI / 2
+  led.position.y = -1.42
+  g.add(led)
 
-  const warm = new THREE.PointLight(0xffc48a, 1.7, 11)
+  const portFrame = new THREE.Mesh(
+    new THREE.TorusGeometry(0.92, 0.08, 10, 32),
+    new THREE.MeshStandardMaterial({ color: 0x3a4650, metalness: 0.78, roughness: 0.28 }),
+  )
+  portFrame.position.set(0, 0.18, 3.48)
+  const portal = new THREE.Mesh(
+    new THREE.CircleGeometry(0.86, 32),
+    portalMap
+      ? new THREE.MeshBasicMaterial({ map: portalMap, toneMapped: true })
+      : new THREE.MeshBasicMaterial({ color: 0x1a6a88 }),
+  )
+  portal.position.set(0, 0.18, 3.46)
+  portal.rotation.y = Math.PI
+  portal.name = 'viewportPortal'
+  const viewport = new THREE.Mesh(
+    new THREE.SphereGeometry(0.9, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.42),
+    new THREE.MeshStandardMaterial({
+      color: 0x9fd4e8,
+      metalness: 0.12,
+      roughness: 0.04,
+      transparent: true,
+      opacity: 0.22,
+      emissive: 0x123848,
+      emissiveIntensity: 0.18,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  )
+  viewport.rotation.x = Math.PI / 2
+  viewport.position.set(0, 0.18, 3.42)
+  viewport.name = 'viewportGlass'
+  const gasket = new THREE.Mesh(
+    new THREE.TorusGeometry(0.98, 0.045, 8, 28),
+    new THREE.MeshStandardMaterial({ color: 0x1a242c, metalness: 0.55, roughness: 0.4 }),
+  )
+  gasket.position.set(0, 0.18, 3.5)
+  g.add(gasket)
+
+  const hatchRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.55, 0.05, 8, 20),
+    new THREE.MeshStandardMaterial({ color: 0xffb060, emissive: 0xff9030, emissiveIntensity: 1.4 }),
+  )
+  hatchRing.rotation.x = Math.PI / 2
+  hatchRing.position.y = 1.72
+  g.add(hatchRing)
+
+  const warm = new THREE.PointLight(0xffc48a, 1.85, 13)
   warm.position.set(0.6, 0.85, 0.4)
-  const cool = new THREE.PointLight(0x6fd4ea, 1.15, 10)
+  const cool = new THREE.PointLight(0x6fd4ea, 1.55, 12)
   cool.position.set(-1.5, 0.45, -1.1)
-  const lamp = new THREE.PointLight(0xd7f6ff, 1.15, 12)
+  const lamp = new THREE.PointLight(0xd7f6ff, 0.72, 12)
   lamp.position.set(0, 1.05, 0)
-  const panelWarm = new THREE.PointLight(0xffb060, 1.1, 6)
+  const panelWarm = new THREE.PointLight(0xffb060, 1.55, 8)
   panelWarm.position.set(1.6, -0.2, -1.2)
-  const panelCool = new THREE.PointLight(0x4ec8e0, 1.2, 6)
+  const panelCool = new THREE.PointLight(0x4ec8e0, 1.45, 8)
   panelCool.position.set(-1.8, -0.1, 0.2)
+  const wallFill = new THREE.PointLight(0x8ad8ea, 1.15, 9)
+  wallFill.position.set(0.2, 0.55, 2.2)
+  const bounce = new THREE.PointLight(0xffc090, 0.95, 8)
+  bounce.position.set(-0.4, -0.85, 0.6)
+  g.add(wallFill, bounce)
 
-  g.add(room, cap, floor, viewport, warm, cool, lamp, panelWarm, panelCool)
+  g.add(room, cap, floor, portFrame, portal, viewport, warm, cool, lamp, panelWarm, panelCool)
 
   if (props) {
     props.position.set(0, -1.55, 0)

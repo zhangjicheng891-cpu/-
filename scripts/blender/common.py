@@ -71,6 +71,88 @@ def make_material(
         mat.use_backface_culling = False
         if hasattr(mat, "surface_render_method"):
             mat.surface_render_method = "BLENDED"
+    else:
+        mat.blend_method = "OPAQUE"
+        mat.use_backface_culling = True
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "DITHERED"
+        bsdf.inputs["Alpha"].default_value = 1.0
+    return mat
+
+
+def _load_image(path: str, non_color: bool) -> bpy.types.Image:
+    img = bpy.data.images.load(path, check_existing=True)
+    img.colorspace_settings.name = "Non-Color" if non_color else "sRGB"
+    try:
+        img.pack()
+    except Exception:
+        pass
+    return img
+
+
+def make_pbr_material(
+    name: str,
+    maps: dict[str, str],
+    *,
+    metallic: float = 0.5,
+    roughness: float = 0.45,
+    emission_strength: float = 0.0,
+    tint: Sequence[float] = (1.0, 1.0, 1.0),
+) -> bpy.types.Material:
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Alpha"].default_value = 1.0
+
+    def tex_node(path: str, non_color: bool, loc: tuple[float, float]) -> bpy.types.Node:
+        node = nodes.new("ShaderNodeTexImage")
+        node.image = _load_image(path, non_color)
+        node.location = loc
+        return node
+
+    if maps.get("albedo"):
+        albedo = tex_node(maps["albedo"], False, (-720, 280))
+        mix = nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.blend_type = "MULTIPLY"
+        mix.inputs["Factor"].default_value = 1.0
+        mix.inputs["B"].default_value = (tint[0], tint[1], tint[2], 1.0)
+        links.new(albedo.outputs["Color"], mix.inputs["A"])
+        links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+    else:
+        bsdf.inputs["Base Color"].default_value = (tint[0], tint[1], tint[2], 1.0)
+
+    if maps.get("roughness"):
+        rough = tex_node(maps["roughness"], True, (-720, 40))
+        links.new(rough.outputs["Color"], bsdf.inputs["Roughness"])
+    if maps.get("metallic"):
+        metal = tex_node(maps["metallic"], True, (-720, -160))
+        links.new(metal.outputs["Color"], bsdf.inputs["Metallic"])
+    if maps.get("normal"):
+        ntex = tex_node(maps["normal"], True, (-720, -380))
+        nmap = nodes.new("ShaderNodeNormalMap")
+        nmap.location = (-420, -380)
+        nmap.inputs["Strength"].default_value = 1.15
+        links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+        links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    emit_path = maps.get("emissive")
+    emit_useful = bool(emit_path) and emission_strength > 0.0 and os.path.getsize(emit_path) > 2500
+    if emit_useful:
+        emit = tex_node(emit_path, False, (-720, 520))
+        links.new(emit.outputs["Color"], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
+
+    mat.blend_method = "OPAQUE"
+    mat.use_backface_culling = True
+    if hasattr(mat, "surface_render_method"):
+        mat.surface_render_method = "DITHERED"
     return mat
 
 
@@ -334,13 +416,40 @@ def deform_mesh(obj: bpy.types.Object, fn) -> None:
     mesh.update()
 
 
+def recalc_normals(obj: bpy.types.Object) -> None:
+    if obj.type != "MESH" or obj.data is None:
+        return
+    mesh = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
+def triangulate(obj: bpy.types.Object) -> None:
+    if obj.type != "MESH" or obj.data is None:
+        return
+    mesh = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
 def finish_object(obj: bpy.types.Object, mat: bpy.types.Material | None = None, unwrap: bool = True) -> bpy.types.Object:
     apply_modifiers(obj)
+    recalc_normals(obj)
     if mat is not None:
         assign_material(obj, mat)
     shade_smooth(obj)
     if unwrap:
         uv_unwrap(obj)
+    triangulate(obj)
+    recalc_normals(obj)
     return obj
 
 
@@ -365,8 +474,10 @@ def export_glb(filename: str) -> str:
         export_apply=True,
         export_texcoords=True,
         export_normals=True,
-        export_tangents=False,
+        export_tangents=True,
         export_materials="EXPORT",
+        export_image_format="AUTO",
+        export_jpeg_quality=86,
         export_colors=True,
         export_yup=True,
         export_cameras=False,

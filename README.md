@@ -21,6 +21,7 @@ npm run preview
 重新生成 Blender 英雄模型：
 
 ```bash
+python3 scripts/blender/textures_pbr.py
 blender --background --python scripts/blender/build_assets.py
 ```
 
