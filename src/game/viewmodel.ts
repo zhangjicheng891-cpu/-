@@ -1,29 +1,17 @@
 import * as THREE from 'three'
+import type { HeroLibrary } from './assets.ts'
 
 export class Viewmodel {
   readonly group = new THREE.Group()
   readonly beam: THREE.Mesh
   readonly lamp: THREE.SpotLight
-  private led: THREE.Mesh
+  private ledMat: THREE.MeshStandardMaterial
   private bob = 0
   private swayX = 0
   private swayY = 0
+  readonly usedGlb: boolean
 
-  constructor(camera: THREE.Camera) {
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x2a3842, metalness: 0.7, roughness: 0.32 })
-    const accent = new THREE.MeshStandardMaterial({ color: 0x3ee0ea, emissive: 0x1aa8c4, emissiveIntensity: 0.8, metalness: 0.4, roughness: 0.3 })
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.26), bodyMat)
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.05), bodyMat)
-    grip.position.set(0, -0.06, 0.07)
-    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.03, 0.028, 12), accent)
-    dish.rotation.x = Math.PI / 2
-    dish.position.set(0, 0.008, -0.14)
-    this.led = new THREE.Mesh(
-      new THREE.SphereGeometry(0.018, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0x6dffb0, emissive: 0x3dff90, emissiveIntensity: 1.8 }),
-    )
-    this.led.position.set(0.04, 0.04, -0.05)
-
+  constructor(camera: THREE.Camera, assets?: HeroLibrary | null) {
     const beamMat = new THREE.MeshBasicMaterial({
       color: 0x66f0ff,
       transparent: true,
@@ -43,10 +31,53 @@ export class Viewmodel {
     this.group.add(this.lamp, target)
     this.lamp.target = target
 
-    this.group.add(body, grip, dish, this.led, this.beam)
-    this.group.position.set(0.26, -0.22, -0.62)
-    this.group.rotation.set(0.05, 0.12, 0.02)
-    this.group.scale.setScalar(0.85)
+    const scanner = assets?.clone('scanner_tool') ?? null
+    this.usedGlb = Boolean(scanner)
+    if (scanner) {
+      scanner.scale.setScalar(1.05)
+      scanner.rotation.set(0.08, 0.18, 0.04)
+      scanner.position.set(0.02, -0.02, 0.04)
+      this.group.add(scanner)
+      const ledNode = scanner.getObjectByName('StatusLed')
+      const mesh = (ledNode as THREE.Mesh | undefined) ?? null
+      this.ledMat =
+        mesh && (mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial
+          ? (mesh.material as THREE.MeshStandardMaterial)
+          : new THREE.MeshStandardMaterial({ color: 0x6dffb0, emissive: 0x3dff90, emissiveIntensity: 1.8 })
+      const lens = scanner.getObjectByName('LensGlass') as THREE.Mesh | undefined
+      if (lens && (lens.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+        const lensMat = lens.material as THREE.MeshStandardMaterial
+        lensMat.emissiveIntensity = 4.8
+        lensMat.envMapIntensity = 1.4
+      }
+    } else {
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x2a3842, metalness: 0.7, roughness: 0.32 })
+      const accent = new THREE.MeshStandardMaterial({
+        color: 0x3ee0ea,
+        emissive: 0x1aa8c4,
+        emissiveIntensity: 0.8,
+        metalness: 0.4,
+        roughness: 0.3,
+      })
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.26), bodyMat)
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.05), bodyMat)
+      grip.position.set(0, -0.06, 0.07)
+      const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.03, 0.028, 12), accent)
+      dish.rotation.x = Math.PI / 2
+      dish.position.set(0, 0.008, -0.14)
+      const led = new THREE.Mesh(
+        new THREE.SphereGeometry(0.018, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x6dffb0, emissive: 0x3dff90, emissiveIntensity: 1.8 }),
+      )
+      led.position.set(0.04, 0.04, -0.05)
+      this.ledMat = led.material as THREE.MeshStandardMaterial
+      this.group.add(body, grip, dish, led)
+    }
+
+    this.group.add(this.beam)
+    this.group.position.set(0.28, -0.24, -0.58)
+    this.group.rotation.set(0.04, 0.1, 0.02)
+    this.group.scale.setScalar(this.usedGlb ? 1 : 0.85)
     camera.add(this.group)
   }
 
@@ -56,13 +87,13 @@ export class Viewmodel {
     this.bob = THREE.MathUtils.lerp(this.bob, targetBob, 1 - Math.exp(-dt * 4))
     this.swayX = THREE.MathUtils.lerp(this.swayX, Math.sin(opts.time * 1.6) * 0.012 * this.bob, 0.12)
     this.swayY = THREE.MathUtils.lerp(this.swayY, Math.cos(opts.time * 1.9) * 0.01 * this.bob, 0.12)
-    this.group.position.set(0.26 + this.swayX, -0.22 + this.swayY + Math.sin(opts.time * 2.2) * 0.006 * this.bob, -0.62)
+    this.group.position.set(0.28 + this.swayX, -0.24 + this.swayY + Math.sin(opts.time * 2.2) * 0.006 * this.bob, -0.58)
     const beamMat = this.beam.material as THREE.MeshBasicMaterial
-    beamMat.opacity = THREE.MathUtils.lerp(beamMat.opacity, opts.scanning ? 0.1 : 0, 1 - Math.exp(-dt * 8))
+    beamMat.opacity = THREE.MathUtils.lerp(beamMat.opacity, opts.scanning ? 0.045 : 0, 1 - Math.exp(-dt * 8))
     this.beam.visible = beamMat.opacity > 0.01
     this.lamp.intensity = opts.lampOn ? 4.2 : 0
-    const ledMat = this.led.material as THREE.MeshStandardMaterial
-    ledMat.emissiveIntensity = opts.scanning ? 2.6 : 1.4
-    ledMat.color.set(opts.scanning ? 0x66f0ff : 0x6dffb0)
+    this.ledMat.emissiveIntensity = opts.scanning ? 3.4 : 1.6
+    this.ledMat.color.set(opts.scanning ? 0x66f0ff : 0x6dffb0)
+    this.ledMat.emissive.set(opts.scanning ? 0x33d4ee : 0x3dff90)
   }
 }

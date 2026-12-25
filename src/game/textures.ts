@@ -289,22 +289,22 @@ function radialSprite(inner: string, mid: string, size = 128): THREE.CanvasTextu
 }
 
 function makeBubble(): THREE.CanvasTexture {
-  const size = 128
+  const size = 64
   const { c, g } = canvas(size)
   g.clearRect(0, 0, size, size)
-  const grd = g.createRadialGradient(52, 50, 4, 64, 64, 54)
-  grd.addColorStop(0, 'rgba(255,255,255,0.08)')
-  grd.addColorStop(0.55, 'rgba(190,240,255,0.12)')
-  grd.addColorStop(0.82, 'rgba(230,250,255,0.85)')
-  grd.addColorStop(0.92, 'rgba(255,255,255,0.35)')
+  const grd = g.createRadialGradient(26, 24, 1, 32, 32, 22)
+  grd.addColorStop(0, 'rgba(255,255,255,0.95)')
+  grd.addColorStop(0.18, 'rgba(210,245,255,0.55)')
+  grd.addColorStop(0.42, 'rgba(170,230,245,0.16)')
+  grd.addColorStop(0.72, 'rgba(190,240,255,0.05)')
   grd.addColorStop(1, 'rgba(255,255,255,0)')
   g.fillStyle = grd
   g.beginPath()
-  g.arc(64, 64, 54, 0, Math.PI * 2)
+  g.arc(32, 32, 22, 0, Math.PI * 2)
   g.fill()
-  g.fillStyle = 'rgba(255,255,255,0.9)'
+  g.fillStyle = 'rgba(255,255,255,0.85)'
   g.beginPath()
-  g.ellipse(48, 46, 10, 6, -0.6, 0, Math.PI * 2)
+  g.ellipse(24, 23, 4.2, 2.4, -0.55, 0, Math.PI * 2)
   g.fill()
   return spriteTex(c)
 }

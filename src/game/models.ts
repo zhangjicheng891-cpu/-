@@ -542,7 +542,7 @@ export function createLifepod(tex: TextureLibrary): THREE.Group {
   return g
 }
 
-export function createInterior(tex: TextureLibrary): THREE.Group {
+export function createInterior(tex: TextureLibrary, props?: THREE.Object3D | null): THREE.Group {
   const g = new THREE.Group()
   const panel = new THREE.MeshStandardMaterial({
     color: 0x7d939e,
@@ -576,21 +576,47 @@ export function createInterior(tex: TextureLibrary): THREE.Group {
     g.add(rib)
   }
 
+  const viewport = new THREE.Mesh(
+    new THREE.CircleGeometry(0.7, 20),
+    new THREE.MeshStandardMaterial({ color: 0x1a6a78, emissive: 0x2aa8b8, emissiveIntensity: 0.55, metalness: 0.6, roughness: 0.15 }),
+  )
+  viewport.position.set(0, 0.35, 3.55)
+  viewport.rotation.y = Math.PI
+
+  const warm = new THREE.PointLight(0xffc48a, 1.7, 11)
+  warm.position.set(0.6, 0.85, 0.4)
+  const cool = new THREE.PointLight(0x6fd4ea, 1.15, 10)
+  cool.position.set(-1.5, 0.45, -1.1)
+  const lamp = new THREE.PointLight(0xd7f6ff, 1.15, 12)
+  lamp.position.set(0, 1.05, 0)
+  const panelWarm = new THREE.PointLight(0xffb060, 1.1, 6)
+  panelWarm.position.set(1.6, -0.2, -1.2)
+  const panelCool = new THREE.PointLight(0x4ec8e0, 1.2, 6)
+  panelCool.position.set(-1.8, -0.1, 0.2)
+
+  g.add(room, cap, floor, viewport, warm, cool, lamp, panelWarm, panelCool)
+
+  if (props) {
+    props.position.set(0, -1.55, 0)
+    g.add(props)
+    return g
+  }
+
   const fab = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 1.15, 0.72),
-    new THREE.MeshStandardMaterial({ color: 0x314854, metalness: 0.4, roughness: 0.4, emissive: 0x145566, emissiveIntensity: 0.45 }),
+    new THREE.MeshStandardMaterial({ color: 0x314854, metalness: 0.4, roughness: 0.4, emissive: 0x145566, emissiveIntensity: 0.35 }),
   )
   fab.position.set(0, -0.85, -2.55)
   const holo = new THREE.Mesh(
     new THREE.CircleGeometry(0.38, 16),
-    new THREE.MeshStandardMaterial({ color: 0x3ee0ea, emissive: 0x3ee0ea, emissiveIntensity: 0.9, transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: 0x3ee0ea, emissive: 0x3ee0ea, emissiveIntensity: 0.7, transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
   )
   holo.position.set(0, -0.05, -2.5)
   holo.name = 'holo'
 
   const console = new THREE.Mesh(
     new THREE.BoxGeometry(1.8, 0.7, 0.5),
-    new THREE.MeshStandardMaterial({ color: 0x243640, emissive: 0x1a88aa, emissiveIntensity: 0.55 }),
+    new THREE.MeshStandardMaterial({ color: 0x243640, emissive: 0x1a88aa, emissiveIntensity: 0.4 }),
   )
   console.position.set(-2.1, -1.05, 0.4)
   const locker = new THREE.Mesh(
@@ -598,22 +624,7 @@ export function createInterior(tex: TextureLibrary): THREE.Group {
     new THREE.MeshStandardMaterial({ color: 0x3a4e58, metalness: 0.4, roughness: 0.45 }),
   )
   locker.position.set(2.2, -0.7, -1.6)
-
-  const viewport = new THREE.Mesh(
-    new THREE.CircleGeometry(0.7, 20),
-    new THREE.MeshStandardMaterial({ color: 0x1a6a78, emissive: 0x2aa8b8, emissiveIntensity: 0.7, metalness: 0.6, roughness: 0.15 }),
-  )
-  viewport.position.set(0, 0.35, 3.55)
-  viewport.rotation.y = Math.PI
-
-  const warm = new THREE.PointLight(0xffd2a0, 4.2, 14)
-  warm.position.set(0.4, 1.0, 0.2)
-  const cool = new THREE.PointLight(0x7fe7ff, 2.4, 12)
-  cool.position.set(-1.4, 0.6, -1.2)
-  const lamp = new THREE.PointLight(0xd7f6ff, 3.2, 16)
-  lamp.position.set(0, 1.15, 0)
-
-  g.add(room, cap, floor, fab, holo, console, locker, viewport, warm, cool, lamp)
+  g.add(fab, holo, console, locker)
   return g
 }
 
