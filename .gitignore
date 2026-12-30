@@ -16,6 +16,7 @@ dist-ssr
 __pycache__/
 *.pyc
 scripts/blender/tex_cache/
+scripts/blender/tex_cache_city/
 
 # Packaged desktop output
 release

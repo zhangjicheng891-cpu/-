@@ -75,7 +75,7 @@ export function settingsFor(tier: QualityTier): QualitySettings {
     particleScale: 1,
     shadows: true,
     composer: true,
-    godRays: 12,
+      godRays: 6,
     kelpLeaves: 22,
   }
 }

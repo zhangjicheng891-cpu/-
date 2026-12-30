@@ -81,6 +81,16 @@ html, body {
   text-align: left;
 }
 
+#restore-panel.restore-overlay {
+  place-items: center end;
+  background: linear-gradient(90deg, rgba(8, 10, 14, 0.08), rgba(8, 10, 14, 0.42));
+}
+#restore-panel .inv-card {
+  width: min(520px, calc(100vw - 28px));
+  margin-left: auto;
+  margin-right: 4vw;
+}
+
 .eyebrow {
   letter-spacing: 0.28em;
   text-transform: none;
@@ -156,7 +166,7 @@ button.ghost, .tab {
 }
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-#hud button, #inventory-panel, #pause-menu, #title-screen, #death-screen, #victory-screen, #touch-controls { pointer-events: auto; }
+#hud button, #journal-panel, #puzzle-panel, #restore-panel, #pause-menu, #title-screen, #intro-screen, #victory-screen, #touch-controls { pointer-events: auto; }
 
 .hud-top {
   position: absolute;
@@ -176,22 +186,26 @@ button.ghost, .tab {
   overflow: hidden;
 }
 
-.compass-strip {
+.compass-readout {
   position: absolute;
-  inset: 8px 0 auto;
-  height: 24px;
-  color: #d7f6fb;
-  font-size: 12px;
-  letter-spacing: 0.2em;
-  text-align: center;
+  left: 12px;
+  right: 12px;
+  top: 8px;
+  height: 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #f3e6c8;
+  font-size: 13px;
+  letter-spacing: 0.12em;
 }
 
 .compass-needle {
   position: absolute;
   left: 50%;
-  top: 6px;
+  top: 28px;
   width: 2px;
-  height: 18px;
+  height: 8px;
   background: var(--gold);
   transform: translateX(-50%);
 }
@@ -493,6 +507,51 @@ body.touch-mode .vitals { bottom: calc(148px + env(safe-area-inset-bottom)); }
   .touch-actions button { padding: 7px 10px; min-width: 78px; }
   .touch-hotbar { top: calc(8px + env(safe-area-inset-top)); }
   .scan-wrap { top: calc(50% + 42px); }
+}
+
+.journal-entry {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(232, 196, 120, 0.18);
+}
+.journal-entry.locked { opacity: 0.62; }
+.journal-entry .thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgba(80, 48, 24, 0.45);
+  color: #f0d7a0;
+  font-weight: 700;
+}
+.journal-entry small, .journal-entry p { color: var(--muted); display: block; }
+.puzzle-row, .bell-row, .restore-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(232, 196, 120, 0.16);
+}
+.restore-card { display: grid; }
+.intro-card { text-align: left; }
+.intro-card h2 { letter-spacing: 0.08em; }
+
+:root {
+  --bg: #140e0a;
+  --glass: rgba(28, 18, 12, 0.66);
+  --line: rgba(232, 196, 120, 0.28);
+  --text: #f6efe2;
+  --muted: #cbb89a;
+  --cyan: #e0b15a;
+  --gold: #f0c36a;
 }
 
 @media (orientation: portrait) and (max-width: 720px) {

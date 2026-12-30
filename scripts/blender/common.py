@@ -467,6 +467,7 @@ def triangle_count() -> int:
 def export_glb(filename: str) -> str:
     ensure_out_dir()
     path = os.path.join(OUT_DIR, filename)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.export_scene.gltf(
         filepath=path,

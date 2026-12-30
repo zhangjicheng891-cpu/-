@@ -181,20 +181,22 @@ void main() {
     alpha = mix(0.78, 0.96, fres);
   } else {
     float lookUp = clamp(viewDir.y, 0.0, 1.0);
-    float snell = smoothstep(0.58, 0.86, lookUp);
+    float snell = smoothstep(0.18, 0.72, lookUp);
     vec3 sunDir = normalize(uSunDir);
     float sunDisc = pow(max(dot(viewDir, sunDir), 0.0), 380.0);
     float sunGlow = pow(max(dot(viewDir, sunDir), 0.0), 12.0);
-    vec3 skyWin = mix(vec3(0.28, 0.62, 0.74), vec3(0.62, 0.86, 0.94), snell);
+    vec3 skyWin = mix(vec3(0.62, 0.78, 0.70), vec3(0.92, 0.94, 0.82), snell);
     skyWin += vec3(1.0, 0.94, 0.72) * sunDisc * 1.8;
-    skyWin += vec3(1.0, 0.82, 0.5) * sunGlow * 0.28;
+    skyWin += vec3(1.0, 0.82, 0.5) * sunGlow * 0.34;
     float ripple = sin(vWorld.x * 0.55 + uTime * 1.6) * sin(vWorld.z * 0.48 - uTime * 1.3);
-    skyWin += vec3(0.12, 0.22, 0.18) * ripple * snell;
-    vec3 tir = mix(uFogColor * 0.55, uDeepColor * 0.45, 0.45 + fres * 0.3);
-    col = mix(uFogColor, skyWin, snell);
+    float waveBand = 0.5 + 0.5 * sin(vWorld.x * 0.22 + vWorld.z * 0.18 + uTime * 0.9);
+    skyWin += vec3(0.16, 0.22, 0.18) * ripple * (0.35 + snell);
+    skyWin += vec3(0.08, 0.12, 0.10) * waveBand;
+    vec3 tir = mix(uFogColor * 0.72, uDeepColor * 0.55, 0.45 + fres * 0.3);
+    col = mix(tir, skyWin, snell);
     float spec = pow(max(dot(reflect(-sunDir, N), V), 0.0), 64.0);
-    col += vec3(0.9, 0.97, 1.0) * spec * 0.35 * snell;
-    alpha = mix(0.0, 0.82, snell);
+    col += vec3(0.9, 0.97, 1.0) * spec * 0.45 * (0.25 + snell);
+    alpha = mix(0.62, 0.94, snell);
   }
 
   col *= mix(1.0, 0.26, uNight);
@@ -202,9 +204,9 @@ void main() {
   float distFade = 1.0 - exp(-uFogDensity * dist * 1.85);
   col = mix(col, uFogColor, clamp(distFade + horizon * 1.0, 0.0, 1.0));
   if (underwater) {
-    float lookUp = smoothstep(0.22, 0.7, viewDir.y);
-    alpha *= lookUp * (1.0 - horizon) * (1.0 - smoothstep(0.08, 0.7, distFade));
-    col = mix(col, uFogColor, clamp(horizon + distFade * 0.8, 0.0, 1.0));
+    float lookUp = smoothstep(-0.05, 0.55, viewDir.y);
+    alpha *= (0.38 + 0.62 * lookUp) * (1.0 - horizon * 0.35) * (1.0 - smoothstep(0.18, 0.82, distFade));
+    col = mix(col, uFogColor, clamp(horizon * 0.55 + distFade * 0.65, 0.0, 1.0));
   }
   alpha = mix(alpha, underwater ? 0.0 : 1.0, clamp(distFade, 0.0, 1.0));
   gl_FragColor = vec4(col, alpha);
@@ -406,7 +408,7 @@ void main() {
   float n = sin(vWorld.x * 0.21 + uTime * 0.55) * sin(vWorld.z * 0.17 - uTime * 0.4);
   float flicker = 0.72 + 0.28 * n;
   float view = abs(dot(normalize(vNormalW), normalize(cameraPosition - vWorld)));
-  float a = edge * fade * 0.045 * flicker * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
+  float a = edge * fade * 0.11 * flicker * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
   float dist = length(vWorld - cameraPosition);
   a *= exp(-uFogDensity * dist * 0.35);
   vec3 col = mix(vec3(0.78, 0.94, 1.0), uFogColor, 0.18);
@@ -437,8 +439,12 @@ uniform vec3 uColor;
 uniform float uOpacity;
 varying float vAlpha;
 void main() {
+  vec2 pc = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(pc, pc);
+  if (r2 > 1.0) discard;
+  float disc = smoothstep(1.0, 0.18, r2);
   vec4 tex = texture2D(uMap, gl_PointCoord);
-  float a = tex.a * vAlpha * uOpacity;
+  float a = tex.a * disc * vAlpha * uOpacity;
   if (a < 0.02) discard;
   gl_FragColor = vec4(uColor * tex.rgb, a);
 }

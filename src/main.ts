@@ -1,6 +1,6 @@
 import './style.css'
-import { loadHeroAssets } from './game/assets.ts'
 import { loadCc0Assets } from './game/cc0.ts'
+import { loadCityCore } from './game/city.ts'
 import { Game } from './game/game.ts'
 
 const canvasEl = document.querySelector<HTMLCanvasElement>('#view')
@@ -10,15 +10,15 @@ const canvas: HTMLCanvasElement = canvasEl
 const loadingText = document.querySelector('#loading-text')
 
 async function boot(): Promise<void> {
-  if (loadingText) loadingText.textContent = '正在装载英雄模型…'
-  const assets = await loadHeroAssets((text) => {
+  if (loadingText) loadingText.textContent = '正在装载船坞与工具…'
+  const city = await loadCityCore((text) => {
     if (loadingText) loadingText.textContent = text
   })
-  if (loadingText) loadingText.textContent = '正在装载 CC0 高精度模型…'
+  if (loadingText) loadingText.textContent = '正在装载鱼类与海藻…'
   const cc0 = await loadCc0Assets((text) => {
     if (loadingText) loadingText.textContent = text
   })
-  new Game(canvas, assets, cc0)
+  new Game(canvas, city, cc0)
 }
 
 void boot()

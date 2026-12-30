@@ -20,12 +20,12 @@ export class TouchControls {
   private stickOrigin = { x: 0, y: 0 }
   private lookLast = { x: 0, y: 0 }
   private onPause: () => void
-  private onTool: (tool: '1' | '2' | '3') => void
+  private onTool: (tool: '1' | '2' | '3' | '4') => void
   private onAction: (code: string) => void
 
   constructor(opts: {
     onPause: () => void
-    onTool: (tool: '1' | '2' | '3') => void
+    onTool: (tool: '1' | '2' | '3' | '4') => void
     onAction: (code: string) => void
   }) {
     this.onPause = opts.onPause
@@ -115,7 +115,7 @@ export class TouchControls {
         e.preventDefault()
         e.stopPropagation()
         const tool = btn.getAttribute('data-touch-tool')
-        if (tool === '1' || tool === '2' || tool === '3') this.onTool(tool)
+        if (tool === '1' || tool === '2' || tool === '3' || tool === '4') this.onTool(tool)
       })
     }
 

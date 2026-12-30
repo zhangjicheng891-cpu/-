@@ -2,7 +2,7 @@
   "name": "shenlan-piaoliu",
   "private": true,
   "version": "1.0.0",
-  "description": "深蓝漂流 — 第一人称海底探索生存",
+  "description": "深蓝漂流 — 东方沉城考古",
   "author": "深蓝漂流",
   "type": "module",
   "main": "electron/main.cjs",

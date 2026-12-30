@@ -94,6 +94,21 @@ export class GameAudio {
     this.blip(240, 0.18, 0.05, 'sawtooth')
   }
 
+  brush(): void {
+    this.noiseBurst(0.12, 0.06, 900)
+  }
+
+  rubbing(): void {
+    this.noiseBurst(0.18, 0.05, 600)
+    this.blip(180, 0.1, 0.04, 'triangle')
+  }
+
+  bell(freq: number): void {
+    this.blip(freq, 0.55, 0.12, 'sine')
+    this.blip(freq * 2.01, 0.32, 0.05, 'triangle', 0.02)
+    this.blip(freq * 2.76, 0.22, 0.03, 'sine', 0.04)
+  }
+
   fabricator(): void {
     this.blip(520, 0.08, 0.07, 'square')
     this.blip(780, 0.1, 0.05, 'square', 0.08)
