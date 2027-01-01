@@ -1,0 +1,55 @@
+{
+  "telemetry": [
+    {
+      "name": "title",
+      "triangles": 252099,
+      "calls": 166
+    },
+    {
+      "name": "intro",
+      "triangles": 252099,
+      "calls": 166
+    },
+    {
+      "name": "gate",
+      "triangles": 286596,
+      "calls": 181
+    },
+    {
+      "name": "market",
+      "triangles": 236616,
+      "calls": 148
+    },
+    {
+      "name": "journal",
+      "triangles": 236606,
+      "calls": 143
+    },
+    {
+      "name": "bells",
+      "triangles": 154288,
+      "calls": 76
+    },
+    {
+      "name": "mirrors",
+      "triangles": 154288,
+      "calls": 76
+    },
+    {
+      "name": "restore",
+      "triangles": 129233,
+      "calls": 82
+    },
+    {
+      "name": "palace",
+      "triangles": 130093,
+      "calls": 79
+    },
+    {
+      "name": "mobile",
+      "triangles": 130093,
+      "calls": 79
+    }
+  ],
+  "errors": []
+}

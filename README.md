@@ -1,6 +1,6 @@
 # 深蓝漂流
 
-第一人称海底探索生存网页游戏。在沉睡的陨坑海域中采集、扫描、制造，修复救援信标。
+第一人称东方沉城考古游戏。从家书出发，潜入传说中的水下古城「澜城」，刷开淤泥、收取拓片、解开机关，并修复出水文物。
 
 ## 运行
 
@@ -16,15 +16,13 @@ npm run build
 npm run preview
 ```
 
-海底氛围、地形与大部分生物仍为程序化生成。英雄道具与部分生物使用 `public/models/*.glb`，加载失败时自动回退到程序化网格。
+城门、市坊、宫殿、钟楼与地宫的建筑由 Blender 程序化生成。鱼类、珊瑚与海藻仍使用已核验的 CC0 模型。
 
-重新生成 Blender 英雄模型：
+重新生成城建模型：
 
 ```bash
-python3 scripts/blender/textures_pbr.py
-blender --background --python scripts/blender/build_assets.py
+python3 scripts/blender/city_pbr.py
+blender --background --python scripts/blender/build_city.py
 ```
 
-把自制或从 Fab / Sketchfab / UE5 导出的同名 `.glb` 放进 `public/models/` 即可替换对应英雄资产。详见 `public/models/README.md`。
-
-Android / iOS / Windows / macOS 打包、GitHub Actions 下载与签名说明见 [`PACKAGING.md`](PACKAGING.md)。
+Android / iOS / Windows / macOS 打包说明见 [`PACKAGING.md`](PACKAGING.md)。素材来源见 [`CREDITS_CC0.md`](CREDITS_CC0.md)。

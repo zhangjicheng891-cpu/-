@@ -3,12 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { extractPrimitives, simplifyGeometry, type ExtractedPrim } from './instancing.ts'
 
 export const CC0_MODEL_IDS = [
-  'plesiosaur-light',
-  'great-white-shark',
   'giant-manta-ray',
-  'humpback-whale',
-  'orca-light',
-  'common-octopus',
   'barramundi-fish',
   'goldfish-set-three-fish',
   'koi-set-three-fish',
@@ -16,37 +11,21 @@ export const CC0_MODEL_IDS = [
   'coral-branch',
   'coral-fan-purple',
   'coral-reef-cluster-light',
-  'kelp-forest-cluster-light',
-  'kelp-strand-tall',
   'seaweed',
-  'sea-rock-arch-light',
-  'underwater-rock-pillar-light',
-  'shipwreck-light',
-  'sunken-ship-bow-light',
 ] as const
 
 export type Cc0ModelId = (typeof CC0_MODEL_IDS)[number]
 
 /** Yaw that rotates each native head axis onto Three.js lookAt forward (−Z). Verified from axis previews. */
 export const CC0_FORWARD_YAW: Partial<Record<Cc0ModelId, number>> = {
-  'plesiosaur-light': Math.PI,
-  'great-white-shark': Math.PI / 2,
   'giant-manta-ray': Math.PI / 2,
-  'humpback-whale': Math.PI / 2,
-  'orca-light': Math.PI,
-  'common-octopus': Math.PI,
   'barramundi-fish': Math.PI,
   'goldfish-set-three-fish': -Math.PI / 2,
   'koi-set-three-fish': -Math.PI / 2,
 }
 
 export const CC0_NATIVE_FORWARD: Partial<Record<Cc0ModelId, string>> = {
-  'plesiosaur-light': '+Z',
-  'great-white-shark': '+X',
   'giant-manta-ray': '+X',
-  'humpback-whale': '+X',
-  'orca-light': '+Z',
-  'common-octopus': '+Z',
   'barramundi-fish': '+Z',
   'goldfish-set-three-fish': '-X',
   'koi-set-three-fish': '-X',
@@ -70,7 +49,6 @@ export interface PbrMaps {
 export interface Cc0TextureLibrary {
   sand: PbrMaps
   rock: PbrMaps
-  deck: PbrMaps
 }
 
 export const CC0_INSTANCE_IDS: Cc0ModelId[] = [
@@ -78,11 +56,7 @@ export const CC0_INSTANCE_IDS: Cc0ModelId[] = [
   'coral-branch',
   'coral-fan-purple',
   'coral-reef-cluster-light',
-  'kelp-forest-cluster-light',
-  'kelp-strand-tall',
   'seaweed',
-  'underwater-rock-pillar-light',
-  'sea-rock-arch-light',
   'barramundi-fish',
   'koi-set-three-fish',
   'goldfish-set-three-fish',
@@ -183,14 +157,6 @@ class LoadedCc0Library implements Cc0Library {
     const yaw = CC0_FORWARD_YAW[id] ?? 0
     cloned.rotation.order = 'YXZ'
     if (yaw) cloned.rotation.y += yaw
-    if (id === 'plesiosaur-light') {
-      // Native pose holds the neck upright along +Y; pitch it into a level head-first swim.
-      cloned.rotation.x = 0.14
-      cloned.updateMatrixWorld(true)
-      const box = new THREE.Box3().setFromObject(cloned)
-      const center = box.getCenter(new THREE.Vector3())
-      cloned.position.sub(center)
-    }
     const wrap = new THREE.Group()
     wrap.name = id
     wrap.add(cloned)
@@ -227,12 +193,10 @@ const FLORA_IDS = new Set<Cc0ModelId>([
   'coral-branch',
   'coral-fan-purple',
   'coral-reef-cluster-light',
-  'kelp-forest-cluster-light',
-  'kelp-strand-tall',
   'seaweed',
 ])
 
-const ROCK_IDS = new Set<Cc0ModelId>(['underwater-rock-pillar-light', 'sea-rock-arch-light'])
+const ROCK_IDS = new Set<string>([])
 
 async function buildInstancePrims(id: Cc0ModelId, scene: THREE.Group): Promise<ExtractedPrim[]> {
   const yaw = CC0_FORWARD_YAW[id] ?? 0
@@ -294,12 +258,11 @@ export async function loadCc0Assets(onProgress?: (text: string) => void): Promis
 
   let textures: Cc0TextureLibrary | null = null
   try {
-    const [sand, rock, deck] = await Promise.all([
+    const [sand, rock] = await Promise.all([
       loadPbrSet(texLoader, 'seabed_sand'),
       loadPbrSet(texLoader, 'basalt_rock'),
-      loadPbrSet(texLoader, 'lifepod_deck_plate'),
     ])
-    textures = { sand, rock, deck }
+    textures = { sand, rock }
     records.push({ id: 'textures-cc0', url: assetUrl('textures/cc0/'), ok: true, fallback: false })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

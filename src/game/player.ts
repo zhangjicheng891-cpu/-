@@ -4,22 +4,21 @@ import { PLAY_RADIUS } from './worldgen.ts'
 import type { World } from './world.ts'
 
 export class Player {
-  yaw = 0
-  pitch = 0
-  readonly pos = new THREE.Vector3(4, -3.2, 8)
+  yaw = Math.PI
+  pitch = -0.12
+  readonly pos = new THREE.Vector3(0, -6.2, 42)
   readonly vel = new THREE.Vector3()
-  insidePod = false
-  private saved = new THREE.Vector3()
+  onDeck = false
   dragging = false
   lastX = 0
   lastY = 0
 
   reset(): void {
-    this.yaw = 0.55
+    this.yaw = Math.PI
     this.pitch = -0.12
-    this.pos.set(6, -3.4, 10)
+    this.pos.set(0, -6.2, 42)
     this.vel.set(0, 0, 0)
-    this.insidePod = false
+    this.onDeck = false
   }
 
   look(dx: number, dy: number): void {
@@ -27,31 +26,24 @@ export class Player {
     this.pitch = clamp(this.pitch - dy * 0.0022, -1.35, 1.35)
   }
 
-  enterPod(): void {
-    this.saved.copy(this.pos)
-    this.insidePod = true
-    this.pos.set(0, 399.35, 1.8)
+  boardDeck(): void {
+    this.onDeck = true
+    this.pos.set(0, 9.55, 45.4)
     this.vel.set(0, 0, 0)
-    this.yaw = 0
+    this.yaw = Math.PI
     this.pitch = -0.04
   }
 
-  exitPod(): void {
-    this.insidePod = false
-    this.pos.copy(this.saved)
-    this.pos.y = Math.min(this.pos.y, -1.4)
+  leaveDeck(): void {
+    this.onDeck = false
+    this.pos.set(0, -6.2, 42)
     this.vel.set(0, 0, 0)
   }
 
-  update(
-    dt: number,
-    keys: Set<string>,
-    world: World,
-    boost: boolean,
-  ): { swimming: boolean; nearBound: boolean; splashed: boolean } {
+  update(dt: number, keys: Set<string>, world: World): { swimming: boolean; nearBound: boolean; splashed: boolean } {
     const fast = keys.has('ShiftLeft') || keys.has('ShiftRight')
-    if (this.insidePod) {
-      const speed = 4.2
+    if (this.onDeck) {
+      const speed = 4.4
       const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw))
       const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw))
       const wish = new THREE.Vector3()
@@ -60,13 +52,13 @@ export class Player {
       if (keys.has('KeyD')) wish.add(right)
       if (keys.has('KeyA')) wish.sub(right)
       if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(speed)
-      this.pos.x = clamp(this.pos.x + wish.x * dt, -3.2, 3.2)
-      this.pos.z = clamp(this.pos.z + wish.z * dt, -3.2, 3.2)
-      this.pos.y = 399.2
-      return { swimming: false, nearBound: false, splashed: false }
+      this.pos.x = clamp(this.pos.x + wish.x * dt, -3.6, 3.6)
+      this.pos.z = clamp(this.pos.z + wish.z * dt, 43.6, 48.2)
+      this.pos.y = 9.55
+      return { swimming: wish.lengthSq() > 0.01, nearBound: false, splashed: false }
     }
 
-    const swimSpeed = (fast ? 11.5 : 6.4) * (boost ? 1.35 : 1)
+    const swimSpeed = fast ? 10.4 : 6.2
     const forward = new THREE.Vector3(
       -Math.sin(this.yaw) * Math.cos(this.pitch),
       Math.sin(this.pitch),
@@ -86,15 +78,17 @@ export class Player {
     this.vel.multiplyScalar(Math.exp(-dt * 0.35))
 
     const prevY = this.pos.y
-    this.pos.addScaledVector(this.vel, dt)
+    const next = this.pos.clone().addScaledVector(this.vel, dt)
+    if (!this.hitsCollider(next, world)) this.pos.copy(next)
+    else this.vel.multiplyScalar(0.2)
 
     const floor = world.sampleHeight(this.pos.x, this.pos.z) + 1.15
     if (this.pos.y < floor) {
       this.pos.y = floor
       if (this.vel.y < 0) this.vel.y = 0
     }
-    if (this.pos.y > 1.6) {
-      this.pos.y = 1.6
+    if (this.pos.y > 1.4) {
+      this.pos.y = 1.4
       if (this.vel.y > 0) this.vel.y *= 0.2
     }
 
@@ -120,10 +114,27 @@ export class Player {
   }
 
   get underwater(): boolean {
-    return !this.insidePod && this.pos.y < 0.05
+    return !this.onDeck && this.pos.y < 0.05
   }
 
-  nearPod(): boolean {
-    return !this.insidePod && this.pos.distanceTo(new THREE.Vector3(0, 0.4, 0)) < 7.5
+  nearBase(): boolean {
+    return this.pos.distanceTo(new THREE.Vector3(0, this.onDeck ? 9.5 : -6, 45)) < 9
+  }
+
+  private hitsCollider(next: THREE.Vector3, world: World): boolean {
+    const p = next
+    for (const box of world.colliders) {
+      if (
+        p.x > box.min.x - 0.4 &&
+        p.x < box.max.x + 0.4 &&
+        p.y > box.min.y - 0.2 &&
+        p.y < box.max.y + 0.2 &&
+        p.z > box.min.z - 0.4 &&
+        p.z < box.max.z + 0.4
+      ) {
+        return true
+      }
+    }
+    return false
   }
 }

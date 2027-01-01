@@ -48,6 +48,10 @@ function wrapTex(c: HTMLCanvasElement, srgb: boolean, repeat = 1): THREE.CanvasT
 function spriteTex(c: HTMLCanvasElement): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
+  tex.generateMipmaps = false
+  tex.minFilter = THREE.LinearFilter
+  tex.magFilter = THREE.LinearFilter
+  tex.premultiplyAlpha = false
   tex.needsUpdate = true
   return tex
 }
@@ -283,12 +287,15 @@ function makeKelp(): { map: THREE.CanvasTexture; alphaMap: THREE.CanvasTexture }
 
 function radialSprite(inner: string, mid: string, size = 128): THREE.CanvasTexture {
   const { c, g } = canvas(size)
+  g.clearRect(0, 0, size, size)
   const grd = g.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2 - 1)
   grd.addColorStop(0, inner)
   grd.addColorStop(0.38, mid)
   grd.addColorStop(1, 'rgba(255,255,255,0)')
   g.fillStyle = grd
-  g.fillRect(0, 0, size, size)
+  g.beginPath()
+  g.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2)
+  g.fill()
   return spriteTex(c)
 }
 

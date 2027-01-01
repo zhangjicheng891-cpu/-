@@ -1,22 +1,32 @@
 import { fbm, lerp, smoothstep } from './math.ts'
 
-function clamp01(v: number): number {
-  return Math.max(0, Math.min(1, v))
-}
 
-export const WORLD_SIZE = 520
+export const WORLD_SIZE = 280
 export const WORLD_HALF = WORLD_SIZE / 2
-export const GRID = 192
-export const PLAY_RADIUS = 232
+export const GRID = 160
+export const PLAY_RADIUS = 128
 export const WATER_Y = 0
 
-export type BiomeId = 'shallows' | 'kelp' | 'trench' | 'rim'
+export type DistrictId = 'base' | 'gate' | 'market' | 'palace' | 'tower' | 'tomb' | 'rim'
 
-export const BIOME_NAME: Record<BiomeId, string> = {
-  shallows: '浅滩珊瑚礁',
-  kelp: '海藻森林',
-  trench: '深海热泉裂谷',
-  rim: '陨坑边缘',
+export const DISTRICT_NAME: Record<DistrictId, string> = {
+  base: '考古船坞',
+  gate: '城门与瓮城',
+  market: '市坊街巷',
+  palace: '水下宫殿',
+  tower: '藏经阁钟楼',
+  tomb: '地宫',
+  rim: '城外淤滩',
+}
+
+export const DISTRICT_FOG: Record<DistrictId, { color: string; density: number }> = {
+  base: { color: '#c4a46a', density: 0.01 },
+  gate: { color: '#c4a05a', density: 0.008 },
+  market: { color: '#1f6e5c', density: 0.01 },
+  palace: { color: '#0c1c34', density: 0.011 },
+  tower: { color: '#163848', density: 0.01 },
+  tomb: { color: '#3a1410', density: 0.014 },
+  rim: { color: '#2a4e52', density: 0.01 },
 }
 
 export function radiusXZ(x: number, z: number): number {
@@ -24,46 +34,43 @@ export function radiusXZ(x: number, z: number): number {
 }
 
 export function terrainHeight(x: number, z: number): number {
+  const n = fbm(x * 0.028 + 4.2, z * 0.028 - 2.1, 5)
+  const n2 = fbm(x * 0.07 - 1.4, z * 0.07 + 3.8, 4)
+  const street = Math.exp(-((x * x) / 90)) * 0.35
+  let h = -15.4 - n * 1.6 - n2 * 0.7 + street
+
+  const gate = Math.max(0, 1 - Math.hypot(x, z - 18) / 28)
+  h = lerp(h, -13.6 - n * 0.8, gate * 0.7)
+
+  const market = Math.max(0, 1 - Math.hypot(x, z + 18) / 32)
+  h = lerp(h, -16.2 - n * 0.9, market * 0.55)
+
+  const palace = Math.max(0, 1 - Math.hypot(x, z + 62) / 30)
+  h = lerp(h, -18.4 - n * 0.6, palace * 0.7)
+
+  const tower = Math.max(0, 1 - Math.hypot(x - 34, z + 36) / 18)
+  h = lerp(h, -15.8 - n * 0.5, tower * 0.6)
+
+  const tomb = Math.max(0, 1 - Math.hypot(x, z + 96) / 22)
+  h = lerp(h, -27.5 - n * 0.8, tomb)
+
+  const base = Math.max(0, 1 - Math.hypot(x, z - 48) / 18)
+  h = lerp(h, -8.5, base * 0.35)
+
   const r = radiusXZ(x, z)
-  const n = fbm(x * 0.018 + 8.2, z * 0.018 - 3.4, 5)
-  const n2 = fbm(x * 0.055 - 2.1, z * 0.055 + 6.7, 4)
-  const ridge = fbm(x * 0.03 + 19, z * 0.03 - 11, 3)
-
-  let h: number
-  const terrace = Math.round((-11.5 - n * 4.4) * 1.6) / 1.6
-  const valley = Math.sin(x * 0.045 + n * 2.2) * Math.cos(z * 0.038 - n2) * 1.6
-  const shelf = Math.max(0, 1 - Math.hypot(x - 8, z - 10) / 22) * 1.8
-  const shallowsH = terrace - n2 * 1.4 + valley - shelf
-  const kelpT = smoothstep(70, 96, r)
-  const kelpH = lerp(-15, -40, clamp01((r - 78) / 70)) - n * 7 - n2 * 2.4
-  if (r < 148) {
-    h = lerp(shallowsH, kelpH, kelpT)
-  } else if (r < 208) {
-    const t = (r - 148) / 60
-    h = lerp(-42, -92, t) - n * 9 - ridge * 4
-    const trench = Math.exp(-((z - 18) * (z - 18)) / 920) * smoothstep(150, 188, r)
-    h -= trench * 22
-    const wall = smoothstep(6, 42, Math.abs(z - 18)) * trench
-    h += wall * 22
-    h += fbm(x * 0.11, z * 0.11, 3) * 5.2 * trench
-    h += Math.max(0, fbm(x * 0.07 + 4, z * 0.07, 3) - 0.55) * 18 * trench
-  } else {
-    const t = smoothstep(208, 246, r)
-    h = lerp(-78 - n * 6, -3.5, t * t)
-  }
-
-  if (r > 236) {
-    h = lerp(h, 3.2, smoothstep(236, 258, r))
-  }
+  if (r > 108) h = lerp(h, -6.5 + n * 1.2, smoothstep(108, 136, r))
   return h
 }
 
-export function biomeAt(x: number, z: number, height = terrainHeight(x, z)): BiomeId {
-  const r = radiusXZ(x, z)
-  if (r > 214) return 'rim'
-  if (r < 82 && height > -24) return 'shallows'
-  if (r < 152 && height > -58) return 'kelp'
-  return 'trench'
+export function districtAt(x: number, z: number, height = terrainHeight(x, z)): DistrictId {
+  if (Math.hypot(x, z - 48) < 16) return 'base'
+  if (Math.hypot(x, z + 96) < 20 || height < -24) return 'tomb'
+  if (Math.hypot(x - 34, z + 36) < 16) return 'tower'
+  if (Math.hypot(x, z + 62) < 26) return 'palace'
+  if (Math.hypot(x, z + 18) < 28) return 'market'
+  if (Math.hypot(x, z - 18) < 26) return 'gate'
+  if (radiusXZ(x, z) > 108) return 'rim'
+  return 'market'
 }
 
 export class HeightField {
@@ -82,9 +89,6 @@ export class HeightField {
     this.smoothSteepSlopes()
     this.smoothSteepSlopes()
     this.smoothSteepSlopes()
-    this.smoothSteepSlopes()
-    this.smoothSteepSlopes()
-    this.smoothSteepSlopes()
   }
 
   private smoothSteepSlopes(): void {
@@ -95,10 +99,9 @@ export class HeightField {
         const i = iz * stride + ix
         const c = src[i]
         const avg =
-          (src[i - 1] + src[i + 1] + src[i - stride] + src[i + stride] + src[i - stride - 1] + src[i - stride + 1] + src[i + stride - 1] + src[i + stride + 1]) /
-          8
+          (src[i - 1] + src[i + 1] + src[i - stride] + src[i + stride]) / 4
         const steep = Math.abs(c - avg)
-        const w = Math.min(0.72, steep * 0.28)
+        const w = Math.min(0.55, steep * 0.22)
         this.data[i] = c * (1 - w) + avg * w
       }
     }
@@ -123,17 +126,15 @@ export class HeightField {
 }
 
 export function seabedColor(x: number, z: number, h: number): [number, number, number] {
-  const biome = biomeAt(x, z, h)
+  const district = districtAt(x, z, h)
   const n = fbm(x * 0.08, z * 0.08, 3)
-  if (biome === 'shallows') {
-    return [0.92 + n * 0.06, 0.86 + n * 0.05, 0.62 + n * 0.04]
-  }
-  if (biome === 'kelp') {
-    return [0.28 + n * 0.05, 0.46 + n * 0.08, 0.3 + n * 0.04]
-  }
-  if (biome === 'trench') {
-    const heat = Math.max(0, 1 - Math.hypot(x - 168, z - 22) / 28)
-    return [0.22 + heat * 0.42 + n * 0.05, 0.2 + heat * 0.16, 0.26 + n * 0.05]
-  }
-  return [0.32 + n * 0.05, 0.34 + n * 0.04, 0.3]
+  if (district === 'gate' || district === 'base') return [0.78 + n * 0.08, 0.66 + n * 0.06, 0.38 + n * 0.04]
+  if (district === 'market') return [0.32 + n * 0.05, 0.52 + n * 0.08, 0.38 + n * 0.04]
+  if (district === 'palace' || district === 'tower') return [0.18 + n * 0.04, 0.24 + n * 0.04, 0.34 + n * 0.05]
+  if (district === 'tomb') return [0.38 + n * 0.05, 0.16 + n * 0.03, 0.12 + n * 0.03]
+  return [0.42 + n * 0.05, 0.46 + n * 0.04, 0.36]
 }
+
+export const BIOME_NAME = DISTRICT_NAME
+export type BiomeId = DistrictId
+export const biomeAt = districtAt

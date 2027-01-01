@@ -69,13 +69,13 @@ export function settingsFor(tier: QualityTier): QualitySettings {
     tier: 'high',
     dpr: Math.min(window.devicePixelRatio, 1.6),
     bloom: true,
-    bloomStrength: 0.14,
-    bloomRadius: 0.3,
-    bloomThreshold: 0.96,
+    bloomStrength: 0.26,
+    bloomRadius: 0.36,
+    bloomThreshold: 0.78,
     particleScale: 1,
     shadows: true,
     composer: true,
-    godRays: 12,
+      godRays: 6,
     kelpLeaves: 22,
   }
 }

@@ -8,8 +8,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="深蓝漂流" />
-    <meta name="theme-color" content="#021018" />
-    <meta name="description" content="《深蓝漂流》——第一人称海底探索生存游戏。在沉睡的陨坑海域中采集、扫描、制造，修复救援信标。" />
+    <meta name="theme-color" content="#1a120c" />
+    <meta name="description" content="《深蓝漂流》——东方沉城考古。潜入传说中的澜城，刷开淤泥、收取拓片、解开机关、修复文物。" />
     <title>深蓝漂流</title>
   </head>
   <body>
@@ -17,87 +17,88 @@
 
     <div id="loading" class="overlay">
       <div class="panel glass">
-        <p class="eyebrow">深海求生</p>
+        <p class="eyebrow">东方沉城考古</p>
         <h1>深蓝漂流</h1>
-        <p id="loading-text">正在生成海底陨坑…</p>
+        <p id="loading-text">正在寻访澜城…</p>
       </div>
     </div>
 
     <div id="title-screen" class="overlay hidden">
       <div class="title-card glass">
-        <p class="eyebrow">第一人称海底探索生存</p>
+        <p class="eyebrow">沉城考古 · 叙事解谜</p>
         <h1>深蓝漂流</h1>
-        <p class="subtitle">救生舱漂在沉睡的陨坑海面上。氧气、食物与深渊中的巨影，都在等你下潜。</p>
+        <p class="subtitle">漆木船坞泊在城北。你带着软毛刷、拓包与风水盘，去读回一座没于大潮的城。</p>
         <ul class="hint-list">
           <li><kbd>WASD</kbd> 游动</li>
           <li><kbd>鼠标</kbd> 视角</li>
           <li><kbd>Space</kbd> 上浮</li>
           <li><kbd>C</kbd> 下潜</li>
           <li><kbd>E</kbd> 互动</li>
-          <li><kbd>Tab</kbd> 背包</li>
+          <li><kbd>Tab</kbd> 考古日志</li>
         </ul>
-        <button id="btn-start" type="button">开始下潜</button>
+        <button id="btn-start" type="button">开始寻访</button>
+        <button id="btn-continue" type="button" class="ghost">继续上次进度</button>
+      </div>
+    </div>
+
+    <div id="intro-screen" class="overlay hidden">
+      <div class="panel glass intro-card">
+        <p class="eyebrow" id="intro-eyebrow">家书</p>
+        <h2 id="intro-title">潮声里的名字</h2>
+        <p id="intro-body"></p>
+        <button id="btn-intro-next" type="button">继续</button>
       </div>
     </div>
 
     <div id="hud" class="hidden">
       <div class="hud-top">
         <div class="compass glass" id="compass">
-          <div class="compass-strip" id="compass-strip"></div>
+          <div class="compass-readout">
+            <span id="compass-dir">北</span>
+            <span id="compass-deg">0°</span>
+          </div>
           <div class="compass-needle"></div>
           <div class="beacon-row" id="beacon-row"></div>
         </div>
         <div class="depth-box glass">
           <span class="label">深度</span>
           <strong id="depth-value">0 m</strong>
-          <span id="biome-label">浅滩珊瑚礁</span>
+          <span id="biome-label">城门与瓮城</span>
         </div>
       </div>
 
       <div class="crosshair" id="crosshair"></div>
       <div id="interact-prompt" class="prompt hidden"></div>
       <div id="scan-wrap" class="scan-wrap hidden">
-        <div class="scan-label" id="scan-label">扫描中</div>
+        <div class="scan-label" id="scan-label">清理淤泥</div>
         <div class="scan-bar"><i id="scan-fill"></i></div>
       </div>
 
       <div class="vitals glass">
         <div class="vital">
-          <span>O₂</span>
-          <div class="bar"><i id="bar-o2"></i></div>
-          <em id="val-o2">45</em>
+          <span>灯油</span>
+          <div class="bar"><i id="bar-oil"></i></div>
+          <em id="val-oil">100</em>
         </div>
         <div class="vital">
-          <span>HP</span>
-          <div class="bar hp"><i id="bar-hp"></i></div>
-          <em id="val-hp">100</em>
-        </div>
-        <div class="vital">
-          <span>饱食</span>
-          <div class="bar food"><i id="bar-food"></i></div>
-          <em id="val-food">100</em>
-        </div>
-        <div class="vital">
-          <span>水分</span>
-          <div class="bar water"><i id="bar-water"></i></div>
-          <em id="val-water">100</em>
+          <span>钟气</span>
+          <div class="bar water"><i id="bar-air"></i></div>
+          <em id="val-air">100</em>
         </div>
       </div>
 
       <div class="hud-tools glass" id="tool-row">
-        <span data-tool="hand">1 采集</span>
-        <span data-tool="scan">2 扫描</span>
-        <span data-tool="light">3 头灯</span>
+        <span data-tool="compass">1 风水盘</span>
+        <span data-tool="brush">2 软毛刷</span>
+        <span data-tool="rubbing">3 拓包</span>
+        <span data-tool="lantern">4 提灯</span>
       </div>
 
       <div id="toast" class="toast hidden"></div>
-      <div id="warn-depth" class="warn hidden">抗压极限警告：船体与身体正在承受深水压力</div>
-      <div id="warn-bound" class="warn bound hidden">已接近陨坑边缘，请向救生舱方向返回</div>
-      <div id="warn-o2" class="warn o2 hidden">氧气即将耗尽</div>
+      <div id="warn-bound" class="warn bound hidden">已接近城外淤滩，请向船坞方向返回</div>
+      <div id="warn-o2" class="warn o2 hidden">潜水钟气量偏低，请回船坞补充</div>
       <div id="lock-hint" class="lock-hint hidden">点击画面锁定鼠标视角 · 未锁定时可按住拖动环视</div>
-      <div id="damage-flash"></div>
       <div id="o2-vignette"></div>
-      <div id="crush-vignette"></div>
     </div>
 
     <div id="touch-controls" class="hidden">
@@ -108,13 +109,14 @@
       <div class="touch-actions">
         <button type="button" id="btn-touch-up">上浮</button>
         <button type="button" id="btn-touch-down">下潜</button>
-        <button type="button" id="btn-touch-use">互动/采集</button>
-        <button type="button" id="btn-touch-inv">背包</button>
+        <button type="button" id="btn-touch-use">互动</button>
+        <button type="button" id="btn-touch-inv">日志</button>
       </div>
       <div class="touch-hotbar">
         <button type="button" data-touch-tool="1">1</button>
         <button type="button" data-touch-tool="2">2</button>
         <button type="button" data-touch-tool="3">3</button>
+        <button type="button" data-touch-tool="4">4</button>
         <button type="button" id="btn-touch-pause">暂停</button>
       </div>
     </div>
@@ -124,7 +126,7 @@
     <div id="pause-menu" class="overlay hidden">
       <div class="panel glass">
         <h2>已暂停</h2>
-        <button id="btn-resume" type="button">继续下潜</button>
+        <button id="btn-resume" type="button">继续寻访</button>
         <button id="btn-restart" type="button">重新开始</button>
         <button id="btn-controls" type="button">操作说明</button>
         <button id="btn-mute" type="button">静音开关</button>
@@ -138,47 +140,53 @@
           </div>
         </div>
         <div id="controls-help" class="help hidden">
-          <p>WASD 游动，Shift 加速，Space 上浮 / 跃出水面，C 或 Ctrl 下潜。</p>
-          <p>E 采集、捕捉、进入救生舱。F 或 2 扫描。Tab / I 打开背包与图鉴。</p>
-          <p>制造台位于救生舱内。L 开关头灯。M 静音。Esc 暂停。</p>
-          <p>触控设备可用左侧摇杆移动，右侧滑动环视，并用屏幕按钮上浮、下潜、互动与打开背包。</p>
-          <p class="credits-line">部分高精度模型与 PBR 贴图来自 CC0 公共领域资源。<a href="./CREDITS_CC0.md" target="_blank" rel="noopener">查看 CC0 素材致谢</a></p>
+          <p>WASD 游动，Shift 加速，Space 上浮，C 或 Ctrl 下潜。</p>
+          <p>1 风水盘，2 软毛刷清淤，3 拓包收取铭文，4 / L 提灯。E 互动。</p>
+          <p>Tab / I 打开考古日志。靠近船坞可补满灯油与潜水钟气量。Esc 暂停。</p>
+          <p>触控设备可用左侧摇杆移动，右侧滑动环视，并用屏幕按钮上浮、下潜、互动与打开日志。机关与修复界面均可点按。</p>
+          <p class="credits-line">城建模型与 PBR 为项目内程序化生成；鱼类、珊瑚与海藻来自 CC0 公共领域。<a href="./CREDITS_CC0.md" target="_blank" rel="noopener">查看素材致谢</a></p>
         </div>
       </div>
     </div>
 
-    <div id="inventory-panel" class="overlay hidden">
+    <div id="journal-panel" class="overlay hidden">
       <div class="inv-card glass">
         <header>
-          <h2>生存终端</h2>
-          <nav>
-            <button type="button" data-tab="items" class="tab active">物品</button>
-            <button type="button" data-tab="craft" class="tab">制造</button>
-            <button type="button" data-tab="codex" class="tab">图鉴</button>
-          </nav>
-          <button id="btn-close-inv" type="button" class="ghost">关闭</button>
+          <h2>考古日志</h2>
+          <button id="btn-close-journal" type="button" class="ghost">关闭</button>
         </header>
-        <p id="craft-hint" class="muted">快捷查看可随时打开。完整制造需靠近或进入救生舱。</p>
-        <div id="tab-items" class="tab-body"></div>
-        <div id="tab-craft" class="tab-body hidden"></div>
-        <div id="tab-codex" class="tab-body hidden"></div>
+        <div id="journal-body" class="tab-body"></div>
       </div>
     </div>
 
-    <div id="death-screen" class="overlay hidden">
-      <div class="panel glass">
-        <h2>生命信号中断</h2>
-        <p id="death-reason">你没能回到救生舱。</p>
-        <button id="btn-retry" type="button">重新下潜</button>
+    <div id="puzzle-panel" class="overlay hidden">
+      <div class="inv-card glass">
+        <header>
+          <h2 id="puzzle-title">机关</h2>
+          <button id="btn-close-puzzle" type="button" class="ghost">关闭</button>
+        </header>
+        <div id="puzzle-body" class="tab-body"></div>
+      </div>
+    </div>
+
+    <div id="restore-panel" class="overlay restore-overlay hidden">
+      <div class="inv-card glass">
+        <header>
+          <h2>文物修复</h2>
+          <button id="btn-close-restore" type="button" class="ghost">关闭</button>
+        </header>
+        <p class="muted">将残片转到吻合角度后合拢。修复完成的器物会出现在船坞陈列架上。</p>
+        <div id="restore-body" class="tab-body"></div>
       </div>
     </div>
 
     <div id="victory-screen" class="overlay hidden">
       <div class="panel glass victory">
-        <p class="eyebrow">救援信标已修复</p>
-        <h2>信号刺破海面</h2>
-        <p>轨道上的搜救船收到了你的坐标。陨坑仍在呼吸，你可以继续探索这片深海。</p>
-        <button id="btn-keep" type="button">继续探索</button>
+        <p class="eyebrow">地宫石印已启</p>
+        <h2>澜城的名字还在</h2>
+        <p id="ending-body">地宫石印退去。玉璧归位，水脉不再吞城。</p>
+        <p class="muted">感谢寻访。城建、灯影与潮声仍可继续慢慢看。</p>
+        <button id="btn-keep" type="button">继续在城中走走</button>
       </div>
     </div>
 

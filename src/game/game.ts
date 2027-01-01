@@ -1,64 +1,67 @@
 import * as THREE from 'three'
 import { GameAudio } from './audio.ts'
-import { Entities, type Interactable } from './entities.ts'
 import { Hud } from './hud.ts'
-import { Inventory, ITEM_NAME, RECIPES, type BlueprintId, type ItemId } from './inventory.ts'
 import { wrapAngle } from './math.ts'
 import { Player } from './player.ts'
-import { Survival } from './survival.ts'
 import { World } from './world.ts'
-import { biomeAt } from './worldgen.ts'
+import { districtAt } from './worldgen.ts'
 import { loadQuality, saveQuality, QUALITY_LABEL, type QualityTier } from './quality.ts'
-import type { HeroLibrary } from './assets.ts'
-import { faceMinusZ, type Cc0Library } from './cc0.ts'
+import type { CityLibrary } from './city.ts'
+import type { Cc0Library } from './cc0.ts'
 import { isTouchCapable, TouchControls } from './touch.ts'
+import { INTRO_CARDS, INSCRIPTIONS, ENDING_TEXT } from './lore.ts'
+import { clearSave, defaultSave, loadSave, writeSave, type SaveState } from './save.ts'
+import {
+  ARTIFACTS,
+  BELL_FREQ,
+  BELL_NAMES,
+  BELL_ORDER,
+  GATE_LABELS,
+  bellsSolved,
+  gateSolved,
+  mirrorsSolved,
+} from './puzzles.ts'
+import type { ToolId } from './viewmodel.ts'
 
-type Mode = 'title' | 'playing' | 'paused' | 'inventory' | 'dead' | 'victory'
+type Mode = 'title' | 'intro' | 'playing' | 'paused' | 'journal' | 'puzzle' | 'restore' | 'victory'
 
-const WRECK_UNLOCK: { scan: string; blueprints: BlueprintId[]; part: boolean }[] = [
-  { scan: 'wreckShallows', blueprints: ['medkit'], part: true },
-  { scan: 'wreckKelp', blueprints: ['swimFins', 'headlamp'], part: true },
-  { scan: 'wreckTrench', blueprints: ['depthModule'], part: true },
-  { scan: 'wreckVent', blueprints: ['rescueBeacon'], part: false },
-]
-
-function formatScanLabel(label: string): string {
-  const trimmed = label.replace(/^扫描\s*/, '').trim()
-  return trimmed ? `扫描 ${trimmed}` : '扫描中'
-}
+const TOOLS: ToolId[] = ['compass', 'brush', 'rubbing', 'lantern']
 
 export class Game {
   private world: World
   private player = new Player()
-  private survival = new Survival()
-  private inv = new Inventory()
   private hud = new Hud()
   private audio = new GameAudio()
-  private entities: Entities
   private keys = new Set<string>()
   private mode: Mode = 'title'
-  private tool: 'hand' | 'scan' | 'light' = 'hand'
+  private tool: ToolId = 'compass'
   private time = 0
   private last = performance.now()
-  private scanTarget: Interactable | null = null
-  private scanProgress = 0
   private pointerLocked = false
-  private headlampOn = false
-  private won = false
+  private lampOn = false
   private canvas: HTMLCanvasElement
   private quality: QualityTier = loadQuality()
-  private lastCrush = false
-  private lastLowO2 = false
   private lastMoving = false
   private touch: TouchControls
   private touchPref: 'auto' | 'on' | 'off' = 'auto'
   private shotLock = false
+  private save: SaveState = loadSave()
+  private introIndex = 0
+  private brushId: string | null = null
+  private brushProgress = 0
+  private silt = new Map<string, number>()
+  private puzzleKind: 'gate' | 'bells' | 'mirrors' | null = null
+  private restoreTurns = new Map<string, number>()
+  private restoreDrag = false
+  private restoreSelected = 'ding-a'
+  private saveTimer = 0
+  private city: CityLibrary
 
-  constructor(canvas: HTMLCanvasElement, assets: HeroLibrary | null = null, cc0: Cc0Library | null = null) {
+  constructor(canvas: HTMLCanvasElement, city: CityLibrary, cc0: Cc0Library | null = null) {
     this.canvas = canvas
-    this.hud.showLoading('正在生成海底陨坑…')
-    this.world = new World(canvas, assets, cc0)
-    this.entities = new Entities(this.world)
+    this.city = city
+    this.hud.showLoading('正在生成澜城…')
+    this.world = new World(canvas, city, cc0)
     this.touch = new TouchControls({
       onPause: () => this.togglePause(),
       onTool: (tool) => this.selectTool(tool),
@@ -66,8 +69,13 @@ export class Game {
     })
     this.bind()
     this.syncTouchMode()
-    this.hud.hideLoading()
-    this.hud.showTitle()
+    for (const ins of INSCRIPTIONS) this.silt.set(ins.id, this.save.brushed.includes(ins.id) ? 0 : 1)
+    this.applySaveToWorld()
+    void this.world.preloadSlice().then(() => {
+      this.applySaveToWorld()
+      this.hud.hideLoading()
+      this.hud.showTitle()
+    })
     this.loop(this.last)
     this.exposeDebug()
   }
@@ -78,73 +86,73 @@ export class Game {
     window.addEventListener('keyup', (e) => this.onKey(e, false))
     window.addEventListener('mousemove', (e) => this.onMouse(e))
     this.canvas.addEventListener('mousedown', (e) => this.onCanvasDown(e))
+    this.canvas.addEventListener('click', (e) => this.onCanvasClick(e))
+    window.addEventListener('pointermove', (e) => this.onRestoreDrag(e))
     window.addEventListener('mouseup', () => {
       this.player.dragging = false
+      this.restoreDrag = false
     })
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas
     })
 
     document.getElementById('btn-start')?.addEventListener('click', () => this.start())
+    document.getElementById('btn-continue')?.addEventListener('click', () => this.continueGame())
     document.getElementById('btn-resume')?.addEventListener('click', () => this.resume())
     document.getElementById('btn-restart')?.addEventListener('click', () => this.restart())
-    document.getElementById('btn-retry')?.addEventListener('click', () => this.restart())
     document.getElementById('btn-keep')?.addEventListener('click', () => this.keepExploring())
+    document.getElementById('btn-intro-next')?.addEventListener('click', () => this.advanceIntro())
     document.getElementById('btn-controls')?.addEventListener('click', () => {
       document.getElementById('controls-help')?.classList.toggle('hidden')
     })
     document.getElementById('btn-mute')?.addEventListener('click', () => this.toggleMute())
     document.getElementById('btn-touch-toggle')?.addEventListener('click', () => this.cycleTouchPref())
-    document.getElementById('btn-close-inv')?.addEventListener('click', () => this.closeInventory())
+    document.getElementById('btn-close-journal')?.addEventListener('click', () => this.closeJournal())
+    document.getElementById('btn-close-puzzle')?.addEventListener('click', () => this.closePuzzle())
+    document.getElementById('btn-close-restore')?.addEventListener('click', () => this.closeRestore())
     document.getElementById('quality-row')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest('button')
       const tier = btn?.getAttribute('data-quality')
       if (tier === 'high' || tier === 'medium' || tier === 'low') this.setQuality(tier)
     })
     this.syncQualityButtons()
-
-    document.getElementById('inventory-panel')?.addEventListener('click', (e) => {
-      const t = e.target as HTMLElement
-      const tab = t.getAttribute('data-tab')
-      if (tab === 'items' || tab === 'craft' || tab === 'codex') {
-        this.hud.tab = tab
-        this.hud.renderInventory(this.inv, this.canCraftHere())
-      }
-      const use = t.getAttribute('data-use') as ItemId | null
-      if (use === 'cookedFish' || use === 'filteredWater' || use === 'medkit') {
-        if (this.survival.consume(use, this.inv)) {
-          this.hud.toast(`已使用${ITEM_NAME[use]}`)
-          this.hud.renderInventory(this.inv, this.canCraftHere())
-        }
-      }
-      const craft = t.getAttribute('data-craft') as BlueprintId | null
-      if (craft) this.tryCraft(craft)
-    })
+    document.getElementById('puzzle-body')?.addEventListener('click', (e) => this.onPuzzleClick(e))
+    document.getElementById('restore-body')?.addEventListener('click', (e) => this.onRestoreClick(e))
   }
 
   private start(): void {
     this.audio.unlock()
+    this.save = defaultSave()
     this.player.reset()
+    this.introIndex = 0
+    this.mode = 'intro'
+    this.renderIntro()
+    this.hud.showIntro()
+  }
+
+  private continueGame(): void {
+    this.audio.unlock()
+    this.save = loadSave()
+    this.player.pos.set(this.save.pos.x, this.save.pos.y, this.save.pos.z)
+    this.player.yaw = this.save.pos.yaw
+    this.player.pitch = this.save.pos.pitch
+    if (!this.save.introDone) {
+      this.mode = 'intro'
+      this.introIndex = 0
+      this.renderIntro()
+      this.hud.showIntro()
+      return
+    }
     this.mode = 'playing'
     this.hud.showPlay()
     this.requestLock()
   }
 
   private restart(): void {
-    this.player.reset()
-    this.survival.reset()
-    this.inv.reset()
-    this.entities.reset()
-    this.won = false
-    this.headlampOn = false
-    this.world.headlamp.intensity = 0
-    this.hud.setDeath(false)
-    this.hud.setVictory(false)
+    clearSave()
+    this.start()
     this.hud.setPaused(false)
-    this.hud.setInventory(false)
-    this.mode = 'playing'
-    this.hud.showPlay()
-    this.requestLock()
+    this.hud.setVictory(false)
   }
 
   private resume(): void {
@@ -157,6 +165,29 @@ export class Game {
     this.hud.setVictory(false)
     this.mode = 'playing'
     this.requestLock()
+  }
+
+  private renderIntro(): void {
+    const card = INTRO_CARDS[this.introIndex]
+    const eye = document.getElementById('intro-eyebrow')
+    const title = document.getElementById('intro-title')
+    const body = document.getElementById('intro-body')
+    if (eye) eye.textContent = card.eyebrow
+    if (title) title.textContent = card.title
+    if (body) body.textContent = card.body
+  }
+
+  private advanceIntro(): void {
+    this.introIndex += 1
+    if (this.introIndex >= INTRO_CARDS.length) {
+      this.save.introDone = true
+      this.persist()
+      this.mode = 'playing'
+      this.hud.showPlay()
+      this.requestLock()
+      return
+    }
+    this.renderIntro()
   }
 
   private toggleMute(): void {
@@ -187,7 +218,75 @@ export class Game {
     }
   }
 
+  private onCanvasClick(e: MouseEvent): void {
+    if (this.mode === 'restore') {
+      this.restoreDrag = true
+      return
+    }
+    if (this.mode !== 'playing') return
+    this.tryWorldPuzzle()
+    void e
+  }
+
+  private onRestoreDrag(e: PointerEvent): void {
+    if (this.mode !== 'restore' || !this.restoreDrag) return
+    const id = this.restoreSelected
+    const next = (this.restoreTurns.get(id) ?? 40) + e.movementX * 0.6
+    this.restoreTurns.set(id, next)
+    this.syncRestore3D()
+    if (Math.abs((((next % 360) + 360) % 360)) < 12 || Math.abs((((next % 360) + 360) % 360) - 360) < 12) {
+      this.restoreTurns.set(id, 0)
+      this.hud.toast('残片吻合')
+    }
+  }
+
+  private tryWorldPuzzle(): void {
+    const dir = new THREE.Vector3()
+    this.world.camera.getWorldDirection(dir)
+    const hit = this.world.pickPuzzle(this.world.camera.position, dir)
+    if (!hit) return
+    if (hit.kind === 'gate') {
+      this.save.puzzles.gate[hit.index] = (((this.save.puzzles.gate[hit.index] + 1) % 8) + 8) % 8
+      this.world.setGateRings(this.save.puzzles.gate)
+      this.hud.toast(`石环转至 ${GATE_LABELS[this.save.puzzles.gate[hit.index]]}`)
+      if (gateSolved(this.save.puzzles.gate)) {
+        this.save.puzzles.gateSolved = true
+        this.hud.toast('三环归位，瓮城石门开启')
+      }
+      this.persist()
+    } else if (hit.kind === 'bell') {
+      this.audio.bell(BELL_FREQ[hit.index])
+      this.world.swingBell(hit.index, this.time)
+      const next = [...this.save.puzzles.bells, hit.index]
+      if (next[next.length - 1] !== BELL_ORDER[next.length - 1]) {
+        this.save.puzzles.bells = []
+        this.hud.toast('钟序不合，余音散去')
+      } else {
+        this.save.puzzles.bells = next
+        if (bellsSolved(next)) {
+          this.save.puzzles.bellsSolved = true
+          this.hud.toast('五音既正，钟楼门开')
+        }
+      }
+      this.persist()
+    } else if (hit.kind === 'mirror') {
+      this.save.puzzles.mirrors[hit.index] += 0.18
+      this.world.setMirrors(this.save.puzzles.mirrors)
+      const ok = mirrorsSolved(this.save.puzzles.mirrors)
+      this.world.setBeamVisible(true, ok)
+      if (ok) {
+        this.save.puzzles.mirrorsSolved = true
+        this.hud.toast('光束穿过大殿，落在殿印上')
+      }
+      this.persist()
+    }
+  }
+
   private onCanvasDown(e: MouseEvent): void {
+    if (this.mode === 'restore') {
+      this.restoreDrag = true
+      return
+    }
     if (this.mode !== 'playing') return
     this.audio.unlock()
     if (this.touch.enabled) return
@@ -226,16 +325,16 @@ export class Game {
     this.hud.setTouchToggleLabel(label)
   }
 
-  private selectTool(digit: '1' | '2' | '3'): void {
-    if (digit === '1') this.tool = 'hand'
-    if (digit === '2') this.tool = 'scan'
-    if (digit === '3') this.tool = this.inv.upgrades.headlamp ? 'light' : this.tool
+  private selectTool(digit: '1' | '2' | '3' | '4'): void {
+    const idx = Number(digit) - 1
+    this.tool = TOOLS[idx] ?? 'compass'
+    if (this.tool === 'lantern') this.lampOn = true
   }
 
   private handleAction(code: string): void {
     if (code === 'Tab') {
-      if (this.mode === 'inventory') this.closeInventory()
-      else if (this.mode === 'playing') this.openInventory()
+      if (this.mode === 'journal') this.closeJournal()
+      else if (this.mode === 'playing') this.openJournal()
       return
     }
     if (this.mode !== 'playing') return
@@ -243,7 +342,9 @@ export class Game {
   }
 
   private togglePause(): void {
-    if (this.mode === 'inventory') this.closeInventory()
+    if (this.mode === 'journal') this.closeJournal()
+    else if (this.mode === 'puzzle') this.closePuzzle()
+    else if (this.mode === 'restore') this.closeRestore()
     else if (this.mode === 'paused') this.resume()
     else if (this.mode === 'playing') {
       this.mode = 'paused'
@@ -264,203 +365,415 @@ export class Game {
     if (down) this.keys.add(e.code)
     else this.keys.delete(e.code)
     if (!down) return
-
     if (e.code === 'KeyM') this.toggleMute()
-
-    if (this.mode === 'title') return
-
+    if (this.mode === 'title' || this.mode === 'intro') return
     if (e.code === 'Escape') {
       this.togglePause()
       return
     }
-
-    if (this.mode === 'paused' || this.mode === 'dead' || this.mode === 'victory') return
-
+    if (this.mode === 'paused' || this.mode === 'victory') return
     if (e.code === 'Tab' || e.code === 'KeyI') {
-      if (this.mode === 'inventory') this.closeInventory()
-      else this.openInventory()
+      if (this.mode === 'journal') this.closeJournal()
+      else this.openJournal()
       return
     }
-
     if (this.mode !== 'playing') return
-
     if (e.code === 'Digit1') this.selectTool('1')
-    if (e.code === 'Digit2' || e.code === 'KeyF') this.selectTool('2')
+    if (e.code === 'Digit2') this.selectTool('2')
     if (e.code === 'Digit3') this.selectTool('3')
-    if (e.code === 'KeyL' && this.inv.upgrades.headlamp) {
-      this.headlampOn = !this.headlampOn
-      this.world.headlamp.intensity = this.headlampOn ? 4.8 : 0
-      this.hud.toast(this.headlampOn ? '头灯已开启' : '头灯已关闭')
-    }
+    if (e.code === 'Digit4' || e.code === 'KeyL') this.selectTool('4')
     if (e.code === 'KeyE') this.interact()
   }
 
-  private openInventory(): void {
-    this.mode = 'inventory'
-    this.hud.setInventory(true)
-    this.hud.renderInventory(this.inv, this.canCraftHere())
+  private openJournal(): void {
+    this.mode = 'journal'
+    this.hud.setJournal(true)
+    this.hud.renderJournal(this.save)
     document.exitPointerLock()
   }
 
-  private closeInventory(): void {
-    this.hud.setInventory(false)
+  private closeJournal(): void {
+    this.hud.setJournal(false)
     this.mode = 'playing'
     this.requestLock()
   }
 
-  private canCraftHere(): boolean {
-    return this.player.insidePod || this.player.nearPod()
+  private closePuzzle(): void {
+    this.hud.setPuzzle(false)
+    this.puzzleKind = null
+    this.mode = 'playing'
+    this.requestLock()
   }
 
-  private tryCraft(id: BlueprintId): void {
-    if (!this.canCraftHere()) {
-      this.hud.toast('需要靠近救生舱制造台')
-      return
+  private closeRestore(): void {
+    this.hud.setRestore(false)
+    this.world.hideRestorePieces()
+    this.mode = 'playing'
+    this.requestLock()
+  }
+
+  private nearest() {
+    let best = null as (typeof this.world.markers)[number] | null
+    let bestD = 999
+    for (const m of this.world.markers) {
+      const d = this.player.pos.distanceTo(new THREE.Vector3(m.x, m.y, m.z))
+      if (d < m.radius && d < bestD) {
+        best = m
+        bestD = d
+      }
     }
-    const recipe = RECIPES.find((r) => r.id === id)
-    if (!recipe) return
-    if (!this.inv.craft(recipe)) {
-      this.hud.toast('材料不足或图纸未解锁')
-      return
-    }
-    this.audio.fabricator()
-    this.survival.applyUpgrades(this.inv)
-    this.hud.toast(`已制造 ${recipe.name}`)
-    this.hud.renderInventory(this.inv, true)
-    if (recipe.output === 'rescueBeacon') {
-      this.won = true
-      this.mode = 'victory'
-      this.hud.setVictory(true)
-      document.exitPointerLock()
-    }
+    return best
   }
 
   private interact(): void {
-    const target = this.entities.nearest(this.player.pos, this.player.yaw, this.player.pitch, this.player.insidePod)
-    if (!target) return
-    if (target.kind === 'pod') {
-      this.player.enterPod()
-      this.hud.toast('已进入救生舱，氧气正在补充')
+    const target = this.nearest()
+    if (!target) {
+      if (this.player.nearBase() && !this.player.onDeck) {
+        this.player.boardDeck()
+        this.save.lanternOil = 100
+        this.save.bellAir = 100
+        this.hud.toast('回到船坞，灯油与潜水钟气量已补满')
+        this.persist()
+      }
       return
     }
-    if (target.kind === 'exit') {
-      this.player.exitPod()
-      this.hud.toast('离开救生舱')
+    if (target.kind === 'base') {
+      if (this.player.onDeck) {
+        this.player.leaveDeck()
+        this.hud.toast('离开船坞，下潜澜城')
+      } else {
+        this.player.boardDeck()
+        this.save.lanternOil = 100
+        this.save.bellAir = 100
+        this.hud.toast('登上船坞，灯油与气量已补满')
+      }
+      this.persist()
       return
     }
-    if (target.kind === 'fabricator') {
-      this.openInventory()
-      this.hud.tab = 'craft'
-      this.hud.renderInventory(this.inv, true)
+    if (target.kind === 'restore') {
+      this.openRestore()
       return
     }
-    if (target.kind === 'resource' || target.kind === 'fish') {
-      if (!target.item) return
-      this.entities.take(target)
-      this.inv.add(target.item, 1)
-      this.audio.pickup()
-      this.hud.toast(`获得 ${ITEM_NAME[target.item]}`)
+    if (target.kind === 'puzzle') {
+      if (target.id === 'puzzle-gate' || target.id === 'puzzle-bells' || target.id === 'puzzle-mirrors') {
+        this.tryWorldPuzzle()
+        this.hud.toast('对准石环、编钟或铜镜后点击即可操作')
+      }
       return
     }
-    if (target.kind === 'wreck') {
-      this.collectWreck(target)
+    if (target.kind === 'fragment') {
+      if (!this.save.fragments.includes(target.id)) {
+        this.save.fragments.push(target.id)
+        this.audio.pickup()
+        this.hud.toast(`拾得 ${target.label}`)
+        this.persist()
+      }
+      return
+    }
+    if (target.kind === 'inscription') {
+      this.handleInscription(target.id)
+      return
+    }
+    if (target.kind === 'seal') this.tryEnding()
+  }
+
+  private handleInscription(id: string): void {
+    const remain = this.silt.get(id) ?? 0
+    if (remain > 0.05) {
+      if (this.tool !== 'brush') {
+        this.hud.toast('先换上软毛刷清理淤泥')
+        return
+      }
+      this.brushId = id
+      return
+    }
+    if (this.tool !== 'rubbing') {
+      this.hud.toast('铭文已露出，换上拓包收取文字')
+      return
+    }
+    if (!this.save.rubbings.includes(id)) {
+      this.save.rubbings.push(id)
+      this.audio.rubbing()
+      const ins = INSCRIPTIONS.find((i) => i.id === id)
+      this.hud.toast(`拓得《${ins?.title ?? '铭文'}》，已写入考古日志`)
+      this.persist()
     }
   }
 
-  private collectWreck(target: Interactable): void {
-    const idx = target.wreckIndex ?? 0
-    const info = WRECK_UNLOCK[idx]
-    if (!this.inv.scanned.has(info.scan)) {
-      this.hud.toast('请先扫描残骸以解读数据')
+  private updateBrush(dt: number): void {
+    const holding = this.tool === 'brush' && (this.activeKeys().has('KeyE') || this.brushId)
+    const target = this.nearest()
+    if (!holding || !target || target.kind !== 'inscription') {
+      this.brushId = null
+      this.brushProgress = 0
+      this.hud.setWork(null)
       return
     }
-    if (target.taken) return
-    if (info.part) {
-      this.inv.add('beaconPart', 1)
-      this.hud.toast('获得 信标零件')
+    const remain = this.silt.get(target.id) ?? 0
+    if (remain <= 0.05) {
+      this.hud.setWork(null)
+      return
+    }
+    this.brushId = target.id
+    this.brushProgress += dt / 1.6
+    this.audio.brush()
+    this.world.puffSilt(target.x, target.y, target.z)
+    this.hud.setWork(Math.min(1, this.brushProgress), `清淤 ${target.label}`)
+    if (this.brushProgress >= 1) {
+      this.silt.set(target.id, 0)
+      this.world.setSilt(target.id, 0)
+      if (!this.save.brushed.includes(target.id)) this.save.brushed.push(target.id)
+      this.brushProgress = 0
+      this.hud.setWork(null)
+      this.hud.toast('淤泥已去，可以拓印')
+      this.persist()
     } else {
-      this.inv.add('glowCrystal', 1)
-      this.hud.toast('科技舱中发现发光晶体')
+      const next = Math.max(0, remain - dt / 1.6)
+      this.silt.set(target.id, next)
+      this.world.setSilt(target.id, next)
     }
-    this.inv.add('scrapMetal', 1)
-    target.taken = true
-    this.audio.pickup()
   }
 
-  private updateScan(dt: number, target: Interactable | null): void {
-    const scanning = this.tool === 'scan' || this.activeKeys().has('KeyF')
-    if (!scanning || !target?.scanId) {
-      this.scanTarget = null
-      this.scanProgress = 0
-      this.hud.setScan(null)
-      return
+  private openPuzzle(kind: 'gate' | 'bells' | 'mirrors'): void {
+    this.puzzleKind = kind
+    this.hud.toast(kind === 'gate' ? '对准石环点击旋转' : kind === 'bells' ? '对准铜钟点击敲击' : '对准铜镜点击转向，观察光束')
+  }
+
+  private renderPuzzle(): void {
+    const title = document.getElementById('puzzle-title')
+    const body = document.getElementById('puzzle-body')
+    if (!title || !body || !this.puzzleKind) return
+    if (this.puzzleKind === 'gate') {
+      title.textContent = '城门机关 · 三环'
+      const clue = this.save.rubbings.includes('gate-stele') ? '拓片提示：外乾、中离、内坎。' : '先拓瓮城门额，可知环序。'
+      body.innerHTML = `<p class="muted">${clue}</p>${this.save.puzzles.gate
+        .map(
+          (v, i) =>
+            `<div class="puzzle-row"><strong>${['外环', '中环', '内环'][i]} · ${GATE_LABELS[((v % 8) + 8) % 8]}</strong>
+            <button type="button" data-gate="${i}" data-dir="-1">左转</button>
+            <button type="button" data-gate="${i}" data-dir="1">右转</button></div>`,
+        )
+        .join('')}<p>${this.save.puzzles.gateSolved ? '石门已开。' : '三环对齐后，瓮城石门升起。'}</p>`
+    } else if (this.puzzleKind === 'bells') {
+      title.textContent = '编钟谜题'
+      const clue = this.save.rubbings.includes('tower-mural') || this.save.rubbings.includes('bridge-rail')
+        ? '壁画顺序：徵、宫、羽、商、角。'
+        : '先读钟楼壁画或桥栏拓片。'
+      body.innerHTML = `<p class="muted">${clue}</p><div class="bell-row">${BELL_NAMES.map(
+        (n, i) => `<button type="button" data-bell="${i}">${n}</button>`,
+      ).join('')}</div><p>已击：${this.save.puzzles.bells.map((i) => BELL_NAMES[i]).join(' → ') || '尚未击钟'}</p>
+      <p>${this.save.puzzles.bellsSolved ? '钟楼门开。' : '顺序错误会清空重来。'}</p>`
+    } else {
+      title.textContent = '铜镜光路'
+      body.innerHTML = `<p class="muted">旋转三面铜镜，使光束落到殿印。</p>${this.save.puzzles.mirrors
+        .map(
+          (v, i) =>
+            `<div class="puzzle-row"><strong>镜 ${i + 1} · ${((v * 180) / Math.PI).toFixed(0)}°</strong>
+            <button type="button" data-mirror="${i}" data-dir="-1">左转</button>
+            <button type="button" data-mirror="${i}" data-dir="1">右转</button></div>`,
+        )
+        .join('')}<p>${this.save.puzzles.mirrorsSolved ? '光束已落在殿印上。' : '对齐后宫殿深处的石印会亮起。'}</p>`
     }
-    if (this.scanTarget !== target) {
-      this.scanTarget = target
-      this.scanProgress = 0
+  }
+
+  private onPuzzleClick(e: Event): void {
+    const t = e.target as HTMLElement
+    if (t.dataset.gate) {
+      const i = Number(t.dataset.gate)
+      const dir = Number(t.dataset.dir)
+      this.save.puzzles.gate[i] = (((this.save.puzzles.gate[i] + dir) % 8) + 8) % 8
+      this.world.setGateRings(this.save.puzzles.gate)
+      if (gateSolved(this.save.puzzles.gate)) {
+        this.save.puzzles.gateSolved = true
+        this.hud.toast('三环归位，瓮城石门开启')
+        this.audio.pickup()
+      }
+      this.persist()
+      this.renderPuzzle()
     }
-    this.scanProgress += dt / 2.1
-    this.audio.scanner()
-    this.hud.setScan(Math.min(1, this.scanProgress), formatScanLabel(target.label))
-    if (this.scanProgress >= 1 && target.scanId) {
-      const first = !this.inv.scanned.has(target.scanId)
-      this.inv.scanned.add(target.scanId)
-      if (target.kind === 'wreck' && target.wreckIndex !== undefined) {
-        const info = WRECK_UNLOCK[target.wreckIndex]
-        for (const bp of info.blueprints) {
-          if (this.inv.unlock(bp)) this.hud.toast(`解锁图纸：${RECIPES.find((r) => r.id === bp)?.name ?? bp}`)
+    if (t.dataset.bell) {
+      const i = Number(t.dataset.bell)
+      this.audio.bell(BELL_FREQ[i])
+      const next = [...this.save.puzzles.bells, i]
+      if (next[next.length - 1] !== BELL_ORDER[next.length - 1]) {
+        this.save.puzzles.bells = []
+        this.hud.toast('钟序不合，余音散去')
+      } else {
+        this.save.puzzles.bells = next
+        if (bellsSolved(next)) {
+          this.save.puzzles.bellsSolved = true
+          this.hud.toast('五音既正，钟楼门开')
         }
       }
-      if (first) this.hud.toast('图鉴已记录')
-      this.scanProgress = 0
-      this.hud.setScan(null)
+      this.persist()
+      this.renderPuzzle()
     }
+    if (t.dataset.mirror) {
+      const i = Number(t.dataset.mirror)
+      const dir = Number(t.dataset.dir)
+      this.save.puzzles.mirrors[i] += dir * 0.18
+      this.world.setMirrors(this.save.puzzles.mirrors)
+      const ok = mirrorsSolved(this.save.puzzles.mirrors)
+      this.world.setBeamVisible(true, ok)
+      if (ok) {
+        this.save.puzzles.mirrorsSolved = true
+        this.hud.toast('光束落印，宫殿深处传来石响')
+      }
+      this.persist()
+      this.renderPuzzle()
+    }
+  }
+
+  private openRestore(): void {
+    this.mode = 'restore'
+    this.hud.setRestore(true)
+    this.renderRestore()
+    this.syncRestore3D()
+    document.exitPointerLock()
+  }
+
+  private renderRestore(): void {
+    const body = document.getElementById('restore-body')
+    if (!body) return
+    body.innerHTML = ARTIFACTS.map((art) => {
+      const have = art.fragments.every((f) => this.save.fragments.includes(f))
+      const done = this.save.restored.includes(art.id)
+      const pieces = art.fragments
+        .map((f) => {
+          const turn = this.restoreTurns.get(f) ?? 0
+          const snapped = Math.abs(((turn % 360) + 360) % 360) < 18 || Math.abs((((turn % 360) + 360) % 360) - 360) < 18
+          return `<div class="puzzle-row"><span>${f} · ${snapped ? '已吻合' : `${turn}°`}</span>
+            <button type="button" data-frag="${f}" data-dir="-15" ${have && !done ? '' : 'disabled'}>左转</button>
+            <button type="button" data-frag="${f}" data-dir="15" ${have && !done ? '' : 'disabled'}>右转</button></div>`
+        })
+        .join('')
+      return `<section class="restore-card"><h3>${art.name}</h3><p class="muted">${
+        done ? '已陈列于船坞架上。' : have ? '旋转残片至 0° 附近即可吻合。' : '尚未集齐残片。'
+      }</p>${pieces}<button type="button" data-assemble="${art.id}" ${have && !done ? '' : 'disabled'}>尝试合拢</button></section>`
+    }).join('')
+  }
+
+  private syncRestore3D(): void {
+    const turns: Record<string, number> = {
+      fragment_ding: this.restoreTurns.get('ding-a') ?? 40,
+      fragment_vase: this.restoreTurns.get('vase-a') ?? 40,
+      fragment_bi: this.restoreTurns.get('bi-a') ?? 40,
+    }
+    this.world.showRestorePieces(turns)
+  }
+
+  private onRestoreClick(e: Event): void {
+    const t = e.target as HTMLElement
+    if (t.dataset.frag) {
+      const id = t.dataset.frag
+      const dir = Number(t.dataset.dir)
+      this.restoreTurns.set(id, (this.restoreTurns.get(id) ?? 40) + dir)
+      this.renderRestore()
+      this.syncRestore3D()
+    }
+    if (t.dataset.assemble) {
+      const art = ARTIFACTS.find((a) => a.id === t.dataset.assemble)
+      if (!art) return
+      const ready = art.fragments.every((f) => {
+        const turn = ((this.restoreTurns.get(f) ?? 40) % 360 + 360) % 360
+        return turn < 18 || turn > 342
+      })
+      if (!ready) {
+        this.hud.toast('残片尚未转到吻合角度')
+        return
+      }
+      if (!this.save.restored.includes(art.id)) this.save.restored.push(art.id)
+      this.world.showRestored(this.save.restored)
+      this.audio.pickup()
+      this.hud.toast(`${art.name} 已修复，陈列于船坞`)
+      this.persist()
+      this.renderRestore()
+    }
+  }
+
+  private tryEnding(): void {
+    const ready =
+      this.save.puzzles.gateSolved &&
+      this.save.puzzles.bellsSolved &&
+      this.save.puzzles.mirrorsSolved &&
+      this.save.restored.length >= 1 &&
+      this.save.rubbings.length >= 6
+    if (!ready) {
+      this.hud.toast('需解开三处机关、修复至少一件文物，并收录六份拓片')
+      return
+    }
+    this.save.ended = true
+    this.world.setSeals(true, true)
+    this.persist()
+    this.mode = 'victory'
+    const p = document.getElementById('ending-body')
+    if (p) p.textContent = ENDING_TEXT
+    this.hud.setVictory(true)
+    document.exitPointerLock()
+  }
+
+  private persist(): void {
+    this.save.pos = {
+      x: this.player.pos.x,
+      y: this.player.pos.y,
+      z: this.player.pos.z,
+      yaw: this.player.yaw,
+      pitch: this.player.pitch,
+    }
+    this.save.lanternOil = Math.max(0, this.save.lanternOil)
+    this.save.bellAir = Math.max(0, this.save.bellAir)
+    writeSave(this.save)
+  }
+
+  private applySaveToWorld(): void {
+    for (const ins of INSCRIPTIONS) {
+      const remain = this.save.brushed.includes(ins.id) ? 0 : (this.silt.get(ins.id) ?? 1)
+      this.world.setSilt(ins.id, remain)
+    }
+    this.world.setGateRings(this.save.puzzles.gate)
+    this.world.setMirrors(this.save.puzzles.mirrors)
+    this.world.setBeamVisible(this.save.puzzles.mirrorsSolved, this.save.puzzles.mirrorsSolved)
+    this.world.setSeals(this.save.puzzles.mirrorsSolved, this.save.ended)
+    this.world.showRestored(this.save.restored)
   }
 
   private loop = (now: number): void => {
     const dt = Math.min(0.05, (now - this.last) / 1000)
     this.last = now
     this.time += dt
-
     const cam = this.world.camera
-    if (this.mode === 'title') {
+    if (this.mode === 'title' || this.mode === 'intro') {
       this.world.updateTitleCamera(this.time)
-      this.world.updateAtmosphere(dt, cam.position.y, cam.position.x, cam.position.z, false)
+      this.world.updateAtmosphere(dt, cam.position.y, cam.position.x, cam.position.z)
       this.world.updateDecor(dt, this.time)
-      this.entities.update(dt, cam.position, false, false)
       this.world.updatePlayView({
         dt,
         time: this.time,
         moving: false,
-        scanning: false,
+        tool: this.tool,
         lampOn: false,
-        inside: false,
         underwater: cam.position.y < 0.2,
-        lowO2: false,
-        crush: false,
-        showTools: false,
+        lowAir: false,
       })
     } else if (this.mode === 'playing') {
       this.tickPlay(dt)
     } else {
       this.player.applyCamera(cam)
-      this.world.updateAtmosphere(dt, cam.position.y, this.player.pos.x, this.player.pos.z, this.player.insidePod)
+      this.world.updateAtmosphere(dt, cam.position.y, this.player.pos.x, this.player.pos.z)
       this.world.updateDecor(dt, this.time)
       this.world.updatePlayView({
         dt,
         time: this.time,
         moving: false,
-        scanning: false,
-        lampOn: this.headlampOn,
-        inside: this.player.insidePod,
+        tool: this.tool,
+        lampOn: this.lampOn,
         underwater: this.player.underwater,
-        lowO2: this.lastLowO2,
-        crush: this.lastCrush,
+        lowAir: false,
       })
     }
-
+    if (this.mode === 'restore') this.world.viewmodel.group.visible = false
     this.touch.setPlayVisible(this.mode === 'playing')
-    this.world.render(this.player.insidePod && this.mode !== 'title')
+    this.world.render()
     requestAnimationFrame(this.loop)
   }
 
@@ -469,86 +782,58 @@ export class Game {
       const look = this.touch.consumeLook()
       if (look.dx || look.dy) this.player.look(look.dx, look.dy)
     }
-    const move = this.shotLock
-      ? { swimming: false, nearBound: false, splashed: false }
-      : this.player.update(dt, this.activeKeys(), this.world, this.inv.upgrades.swimFins)
+    const move = this.shotLock ? { swimming: false, nearBound: false, splashed: false } : this.player.update(dt, this.activeKeys(), this.world)
     this.player.applyCamera(this.world.camera)
-    const depth = this.player.insidePod ? 0 : Math.max(0, -this.player.pos.y)
-    const biome = biomeAt(this.player.pos.x, this.player.pos.z, this.world.sampleHeight(this.player.pos.x, this.player.pos.z))
-    this.world.updateAtmosphere(dt, this.world.camera.position.y, this.player.pos.x, this.player.pos.z, this.player.insidePod)
+    const depth = this.player.onDeck ? 0 : Math.max(0, -this.player.pos.y)
+    const district = this.player.onDeck ? 'deck' : districtAt(this.player.pos.x, this.player.pos.z, this.world.sampleHeight(this.player.pos.x, this.player.pos.z))
+    if (district !== 'deck') void this.world.ensureDistrict(district)
+    this.world.updateAtmosphere(dt, this.world.camera.position.y, this.player.pos.x, this.player.pos.z)
     this.world.updateDecor(dt, this.time)
 
-    const threat = this.entities.update(dt, this.player.pos, this.player.insidePod, this.shotLock)
-    if (threat.hit > 0 && !this.shotLock) {
-      this.survival.hurt(threat.hit, '被深海掠食者撕咬，生命信号中断。')
-      this.hud.flashDamage()
+    if (!this.shotLock && this.player.underwater) {
+      this.save.bellAir = Math.max(0, this.save.bellAir - dt * 0.55)
+      if (this.lampOn) this.save.lanternOil = Math.max(0, this.save.lanternOil - dt * 0.7)
     }
-    if (threat.roar > 0.15) this.audio.roar(this.time, threat.roar)
+    if (this.player.onDeck || this.player.nearBase()) {
+      this.save.bellAir = Math.min(100, this.save.bellAir + dt * 18)
+      this.save.lanternOil = Math.min(100, this.save.lanternOil + dt * 18)
+    }
+    if (this.save.bellAir <= 8 && this.player.underwater) {
+      this.player.pos.y += dt * 1.4
+    }
 
-    const surv = this.shotLock
-      ? { crush: false, lowO2: false }
-      : this.survival.update(dt, {
-          underwater: this.player.underwater,
-          nearPod: this.player.nearPod(),
-          insidePod: this.player.insidePod,
-          depth,
-          inv: this.inv,
-        })
-    this.lastCrush = surv.crush
-    this.lastLowO2 = surv.lowO2
     this.lastMoving = move.swimming
-    const scanning = this.tool === 'scan' || this.activeKeys().has('KeyF')
     this.world.updatePlayView({
       dt,
       time: this.time,
       moving: this.lastMoving,
-      scanning,
-      lampOn: this.headlampOn,
-      inside: this.player.insidePod,
+      tool: this.tool,
+      lampOn: this.lampOn || this.tool === 'lantern',
       underwater: this.player.underwater,
-      lowO2: surv.lowO2,
-      crush: surv.crush,
+      lowAir: this.save.bellAir < 18,
+      brushing: this.brushId !== null,
     })
-
     this.audio.setUnderwater(this.player.underwater, depth)
     if (move.swimming && this.player.underwater && Math.random() < dt * 3) this.audio.swim()
     if (move.splashed) this.audio.splash()
-    if (this.player.underwater && Math.random() < dt * 0.8) this.audio.bubble()
-    if (surv.lowO2) this.audio.warnOxygen(this.time)
-    if (surv.crush) this.audio.warnDepth(this.time)
 
-    const target = this.entities.nearest(this.player.pos, this.player.yaw, this.player.pitch, this.player.insidePod)
+    this.updateBrush(dt)
+    const target = this.nearest()
     if (this.shotLock) {
-      this.hud.setScan(null)
+      this.hud.setWork(null)
       this.hud.setPrompt(null)
       this.hud.setLockHint(false)
-    } else if (this.tool === 'scan') this.updateScan(dt, target)
-    else {
-      this.hud.setScan(null)
-      if (target) {
-        const key = target.kind === 'scan'
-          ? this.touch.enabled
-            ? '靠近后点 2 扫描'
-            : '靠近后按 2 / F 扫描'
-          : this.touch.enabled
-            ? `互动 ${target.label}`
-            : `[E] ${target.label}`
-        this.hud.setPrompt(
-          target.kind === 'resource'
-            ? this.touch.enabled
-              ? `采集 ${ITEM_NAME[target.item ?? 'titanium']}`
-              : `[E] 采集 ${ITEM_NAME[target.item ?? 'titanium']}`
-            : key,
-        )
-      } else this.hud.setPrompt(null)
-    }
+    } else if (target) {
+      this.hud.setPrompt(this.touch.enabled ? `互动 ${target.label}` : `[E] ${target.label}`)
+    } else if (this.player.nearBase()) {
+      this.hud.setPrompt(this.player.onDeck ? '[E] 离开船坞' : '[E] 登上船坞补给')
+    } else this.hud.setPrompt(null)
 
-    const beacons = [
-      { label: '救生舱', pos: new THREE.Vector3(0, 0, 0) },
-      ...this.world.wrecks.map((w, i) => ({
-        label: this.inv.scanned.has(WRECK_UNLOCK[i].scan) ? `残骸${i + 1}` : `未知信号${i + 1}`,
-        pos: w.position,
-      })),
+    const marks = [
+      { label: '船坞', pos: new THREE.Vector3(0, 0, 46) },
+      { label: '城门', pos: new THREE.Vector3(0, 0, 12) },
+      { label: '市坊', pos: new THREE.Vector3(0, 0, -20) },
+      { label: '宫殿', pos: new THREE.Vector3(0, 0, -62) },
     ].map((b) => ({
       label: b.label,
       angle: wrapAngle(Math.atan2(b.pos.x - this.player.pos.x, b.pos.z - this.player.pos.z) - this.player.yaw),
@@ -556,30 +841,35 @@ export class Game {
 
     this.hud.update({
       dt,
-      survival: this.survival,
+      oil: this.save.lanternOil,
+      air: this.save.bellAir,
       depth,
-      biome: this.player.insidePod ? 'pod' : biome,
+      district,
       yaw: this.player.yaw,
       tool: this.tool,
-      crush: surv.crush,
       bound: move.nearBound,
-      lowO2: surv.lowO2,
-      beacons: this.player.insidePod ? [{ label: '救生舱内部', angle: 0 }] : beacons,
+      lowAir: this.save.bellAir < 18,
+      marks: this.player.onDeck ? [{ label: '船坞甲板', angle: 0 }] : marks,
     })
     this.hud.setLockHint(!this.shotLock && !this.pointerLocked && !this.touch.enabled)
 
-    if (this.survival.dead) {
-      this.mode = 'dead'
-      this.hud.setDeath(true, this.survival.deathReason)
-      document.exitPointerLock()
+    this.saveTimer += dt
+    if (this.saveTimer > 4) {
+      this.saveTimer = 0
+      this.persist()
     }
   }
 
   private exposeDebug(): void {
     const api = {
       start: () => this.start(),
+      skipIntro: () => {
+        this.save.introDone = true
+        this.mode = 'playing'
+        this.hud.showPlay()
+      },
       teleport: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
-        this.player.insidePod = false
+        this.player.onDeck = false
         this.player.pos.set(x, y, z)
         this.player.yaw = yaw
         this.player.pitch = pitch
@@ -587,66 +877,185 @@ export class Game {
       },
       getState: () => ({
         mode: this.mode,
-        oxygen: this.survival.oxygen,
-        health: this.survival.health,
+        oil: this.save.lanternOil,
+        air: this.save.bellAir,
         depth: Math.max(0, -this.player.pos.y),
-        insidePod: this.player.insidePod,
+        onDeck: this.player.onDeck,
         yaw: this.player.yaw,
         pitch: this.player.pitch,
-        won: this.won,
+        tool: this.tool,
+        save: this.save,
         quality: this.quality,
-        assets: this.world.assets?.records ?? [],
+        city: this.city.records,
         cc0: this.world.cc0?.records ?? [],
-        landmarks: this.world.landmarks,
-        fauna: this.world.faunaSnapshot(),
-        scannerGlb: this.world.viewmodel.usedGlb,
         triangles: this.world.lastTriangles,
         calls: this.world.lastCalls,
         frames: this.world.frames,
-        leviathan: (() => {
-          const p = this.entities.predators.find((pred) => pred.kind === 'leviathan')
-          return p ? { x: p.mesh.position.x, y: p.mesh.position.y, z: p.mesh.position.z } : null
-        })(),
+        viewmodelGlb: this.world.viewmodel.usedGlb,
       }),
       look: (yaw: number, pitch: number) => {
         this.player.yaw = yaw
         this.player.pitch = pitch
       },
-      enterPod: () => this.player.enterPod(),
       setQuality: (tier: QualityTier) => this.setQuality(tier),
       setTitle: () => {
         this.mode = 'title'
         this.hud.showTitle()
       },
-      setTool: (tool: 'hand' | 'scan' | 'light') => {
+      showIntro: () => {
+        this.mode = 'intro'
+        this.introIndex = 0
+        this.renderIntro()
+        this.hud.showIntro()
+      },
+      setTool: (tool: ToolId) => {
         this.tool = tool
       },
       forceTouch: (on: boolean) => {
         this.touchPref = on ? 'on' : 'off'
         this.syncTouchMode()
       },
-      place: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
-        this.player.insidePod = false
-        this.player.pos.set(x, y, z)
-        this.player.yaw = yaw
-        this.player.pitch = pitch
-        this.player.vel.set(0, 0, 0)
+      brushAll: () => {
+        for (const ins of INSCRIPTIONS) {
+          this.silt.set(ins.id, 0)
+          this.world.setSilt(ins.id, 0)
+          if (!this.save.brushed.includes(ins.id)) this.save.brushed.push(ins.id)
+        }
+        this.persist()
       },
+      rubAll: () => {
+        for (const ins of INSCRIPTIONS) {
+          if (!this.save.rubbings.includes(ins.id)) this.save.rubbings.push(ins.id)
+        }
+        this.persist()
+      },
+      collectFragments: () => {
+        for (const art of ARTIFACTS) for (const f of art.fragments) if (!this.save.fragments.includes(f)) this.save.fragments.push(f)
+        this.persist()
+      },
+      solveGate: () => {
+        this.player.pos.set(0, this.world.sampleHeight(0, 10) + 2.2, 10)
+        for (let i = 0; i < 3; i++) {
+          const ring = this.world.gateRings[i]
+          if (!ring) continue
+          this.player.yaw = Math.atan2(-(ring.position.x - this.player.pos.x), -(ring.position.z - this.player.pos.z))
+          this.player.pitch = 0
+          let guard = 0
+          while ((((this.save.puzzles.gate[i] % 8) + 8) % 8) !== [0, 2, 4][i] && guard < 10) {
+            this.save.puzzles.gate[i] = (((this.save.puzzles.gate[i] + 1) % 8) + 8) % 8
+            guard += 1
+          }
+        }
+        this.world.setGateRings(this.save.puzzles.gate)
+        this.save.puzzles.gateSolved = gateSolved(this.save.puzzles.gate)
+        this.persist()
+      },
+      solveBells: () => {
+        this.player.pos.set(28, this.world.sampleHeight(28, -39) + 2.2, -39)
+        for (const idx of BELL_ORDER) {
+          const bell = this.world.bells[idx]
+          if (bell) {
+            this.player.yaw = Math.atan2(-(bell.position.x - this.player.pos.x), -(bell.position.z - this.player.pos.z))
+          }
+          this.audio.bell(BELL_FREQ[idx])
+          this.world.swingBell(idx, this.time)
+          this.save.puzzles.bells = [...this.save.puzzles.bells, idx]
+        }
+        this.save.puzzles.bellsSolved = bellsSolved(this.save.puzzles.bells)
+        this.persist()
+      },
+      solveMirrors: () => {
+        const target = [0, 0.55, -0.35]
+        for (let i = 0; i < 3; i++) {
+          const mirror = this.world.mirrors[i]
+          if (mirror) {
+            this.player.pos.set(mirror.position.x, mirror.position.y, mirror.position.z + 2.2)
+            this.player.yaw = Math.PI
+          }
+          let guard = 0
+          while (Math.abs(this.save.puzzles.mirrors[i] - target[i]) > 0.18 && guard < 40) {
+            this.save.puzzles.mirrors[i] += this.save.puzzles.mirrors[i] < target[i] ? 0.18 : -0.18
+            guard += 1
+          }
+        }
+        this.world.setMirrors(this.save.puzzles.mirrors)
+        this.save.puzzles.mirrorsSolved = mirrorsSolved(this.save.puzzles.mirrors)
+        this.world.setBeamVisible(true, this.save.puzzles.mirrorsSolved)
+        this.persist()
+      },
+      clickWorld: () => {
+        this.player.applyCamera(this.world.camera)
+        this.tryWorldPuzzle()
+      },
+      debugPick: () => {
+        this.player.applyCamera(this.world.camera)
+        const dir = new THREE.Vector3()
+        this.world.camera.getWorldDirection(dir)
+        return {
+          bells: this.world.bells.map((b) => b.position.toArray()),
+          cam: this.world.camera.position.toArray(),
+          dir: dir.toArray(),
+          hit: this.world.pickPuzzle(this.world.camera.position, dir),
+        }
+      },
+      aimGate: (index = 0) => {
+        const ring = this.world.gateRings[index]
+        if (!ring) return
+        this.player.pos.set(ring.position.x, ring.position.y, ring.position.z + 3.2)
+        this.player.yaw = Math.atan2(-(ring.position.x - this.player.pos.x), -(ring.position.z - this.player.pos.z))
+        this.player.pitch = 0
+        this.player.applyCamera(this.world.camera)
+      },
+      aimBell: (index = 0) => {
+        const bell = this.world.bells[index]
+        if (!bell) return
+        const ty = bell.position.y + 0.7
+        this.player.pos.set(bell.position.x, ty, bell.position.z + 2.6)
+        this.player.yaw = Math.atan2(-(bell.position.x - this.player.pos.x), -(bell.position.z - this.player.pos.z))
+        this.player.pitch = 0
+        this.player.applyCamera(this.world.camera)
+      },
+      aimMirror: (index = 0) => {
+        const mirror = this.world.mirrors[index]
+        if (!mirror) return
+        this.player.pos.set(mirror.position.x, mirror.position.y + 0.35, mirror.position.z + 2.4)
+        this.player.yaw = Math.atan2(-(mirror.position.x - this.player.pos.x), -(mirror.position.z - this.player.pos.z))
+        this.player.pitch = 0
+        this.player.applyCamera(this.world.camera)
+      },
+      restoreDrag: (dx = 40) => {
+        this.restoreDrag = true
+        this.onRestoreDrag({ movementX: dx } as PointerEvent)
+        this.restoreDrag = false
+      },
+      openRestore: () => this.openRestore(),
+      restoreOne: (id = 'ding') => {
+        if (!this.save.restored.includes(id)) this.save.restored.push(id)
+        this.world.showRestored(this.save.restored)
+        this.persist()
+      },
+      finish: () => this.tryEnding(),
+      openPuzzle: (kind: 'gate' | 'bells' | 'mirrors') => this.openPuzzle(kind),
+      openJournal: () => this.openJournal(),
       shot: (name: string) => this.applyShot(name),
     }
-    ;(window as unknown as { __SHENLAN__: typeof api }).__SHENLAN__ = api
+    ;(window as unknown as { __SHENLAN__: typeof api; __LANCHENG__: typeof api }).__SHENLAN__ = api
+    ;(window as unknown as { __LANCHENG__: typeof api }).__LANCHENG__ = api
   }
 
   private applyShot(name: string): void {
     this.hud.hideLoading()
+    this.hud.setPaused(false)
+    this.hud.setJournal(false)
+    this.hud.setPuzzle(false)
+    this.hud.setRestore(false)
+    this.hud.setVictory(false)
     this.mode = 'playing'
     this.hud.showPlay()
-    this.hud.setPaused(false)
-    this.player.insidePod = false
-    this.tool = 'hand'
+    this.player.onDeck = false
     this.shotLock = true
-    this.world.shotFreeze = false
     this.forceTouchPublic(name === 'mobile')
+    this.world.hideRestorePieces()
     const h = (x: number, z: number) => this.world.sampleHeight(x, z)
     const lookAt = (tx: number, ty: number, tz: number) => {
       const dx = tx - this.player.pos.x
@@ -661,66 +1070,81 @@ export class Game {
       this.shotLock = false
       return
     }
-    if (name === 'safe') {
-      this.player.pos.set(8, h(8, 12) + 2.8, 12)
-      this.player.yaw = 0.55
-      this.player.pitch = -0.18
-    } else if (name === 'scanner') {
-      this.tool = 'scan'
-      this.world.parkFaunaAway()
-      this.player.pos.set(-14, h(-14, 28) + 3.1, 28)
-      lookAt(4, h(4, 16) + 1.4, 16)
-    } else if (name === 'kelp') {
-      this.player.pos.set(138, h(138, -8) + 7.4, -8)
-      this.player.yaw = Math.atan2(-(110 - 138), -(16 - -8))
-      this.player.pitch = 0.04
-    } else if (name === 'trench') {
-      const lev = this.entities.predators.find((p) => p.kind === 'leviathan')
-      if (lev) {
-        const y = h(184, 12) + 8.2
-        lev.mesh.position.set(184, y, 12)
-        lev.home.copy(lev.mesh.position)
-        lev.radius = 0
-        lev.speed = 0
-        faceMinusZ(lev.mesh, new THREE.Vector3(184, y, -4))
-      }
-      this.world.parkFaunaAway(true)
-      this.player.pos.set(158, h(158, 12) + 5.4, 12)
-      lookAt(176, h(176, 14) + 4.0, 13)
-    } else if (name === 'leviathan') {
-      const lev = this.entities.predators.find((p) => p.kind === 'leviathan')
-      const x = 42
-      const z = -46
-      const y = h(x, z) + 8.6
-      if (lev) {
-        lev.mesh.position.set(x, y, z)
-        lev.home.set(x, y, z)
-        lev.radius = 0
-        lev.speed = 0
-        faceMinusZ(lev.mesh, new THREE.Vector3(x + 16, y, z))
-      }
-      this.world.parkFaunaAway()
-      this.player.pos.set(40, y + 1.4, -24)
-      lookAt(x - 1.5, y + 0.1, z)
-    } else if (name === 'fauna') {
-      this.world.parkFaunaShowcase()
-      this.player.pos.set(9.2, h(9.2, -5.5) + 4.6, -5.5)
-      lookAt(11.4, h(11.4, 12) + 5.4, 12)
-    } else if (name === 'shipwreck') {
-      this.world.parkFaunaAway()
-      this.player.pos.set(24.5, h(24.5, -34) + 4.2, -34)
-      lookAt(35.5, h(35.5, -22) + 2.4, -22)
-    } else if (name === 'interior') {
-      this.player.enterPod()
-      this.player.yaw = Math.PI - 0.18
-      this.player.pitch = 0.02
-      this.player.pos.set(-0.35, 399.28, -0.55)
+    if (name === 'intro') {
+      this.mode = 'intro'
+      this.introIndex = 0
+      this.renderIntro()
+      this.hud.showIntro()
+      return
+    }
+    if (name === 'gate') {
+      this.tool = 'compass'
+      this.player.pos.set(0.15, h(0.15, 21.2) + 3.15, 21.2)
+      lookAt(0, h(0, 16) + 4.7, 16)
+      this.player.pitch += 0.08
+    }
+    if (name === 'market') {
+      this.tool = 'brush'
+      this.player.pos.set(-7.1, h(-7.1, -13.8) + 2.05, -13.8)
+      lookAt(-8, h(-8, -16) + 1.65, -16)
+    } else if (name === 'journal') {
+      this.tool = 'compass'
+      this.brushAllPublic()
+      this.rubAllPublic()
+      this.openJournal()
+    } else if (name === 'bells') {
+      this.tool = 'compass'
+      this.player.pos.set(27.8, h(27.8, -36.2) + 2.55, -36.2)
+      lookAt(28.0, h(28.0, -41.2) + 2.0, -41.2)
+    } else if (name === 'mirrors') {
+      this.tool = 'compass'
+      this.save.puzzles.mirrorsSolved = true
+      this.world.setMirrors([0, 0.55, -0.35])
+      this.world.setBeamVisible(true, true)
+      this.player.pos.set(-3.2, h(-3.2, -61.3) + 1.95, -61.3)
+      lookAt(-3.2, h(-3.2, -63.5) + 1.7, -63.5)
+    } else if (name === 'restore') {
+      this.tool = 'compass'
+      this.collectPublic()
+      this.player.onDeck = true
+      this.player.pos.set(-2.4, 9.55, 45.6)
+      lookAt(-3.2, 9.4, 45.2)
+      this.openRestore()
+    } else if (name === 'palace') {
+      this.tool = 'compass'
+      this.lampOn = false
+      this.save.puzzles.mirrorsSolved = true
+      this.world.setMirrors([0, 0.55, -0.35])
+      this.world.setBeamVisible(true, true)
+      this.player.pos.set(0.05, h(0.05, -64.4) + 2.2, -64.4)
+      lookAt(0, h(0, -69.2) + 1.85, -69.2)
+    } else if (name === 'hall') {
+      this.tool = 'compass'
+      this.player.pos.set(-6.6, h(-6.6, -10.8) + 3.15, -10.8)
+      lookAt(-12.0, h(-12.0, -17.6) + 3.6, -17.6)
     } else if (name === 'mobile') {
-      this.player.pos.set(8, h(8, 16) + 3.2, 16)
-      this.player.yaw = 0.4
-      this.player.pitch = -0.1
+      this.tool = 'compass'
+      this.player.pos.set(2.2, h(2.2, 23.4) + 3.3, 23.4)
+      lookAt(0, h(0, 16) + 5.2, 16)
+      this.player.pitch += 0.12
     }
     this.player.vel.set(0, 0, 0)
+  }
+
+  private brushAllPublic(): void {
+    for (const ins of INSCRIPTIONS) {
+      this.silt.set(ins.id, 0)
+      this.world.setSilt(ins.id, 0)
+      if (!this.save.brushed.includes(ins.id)) this.save.brushed.push(ins.id)
+    }
+  }
+
+  private rubAllPublic(): void {
+    for (const ins of INSCRIPTIONS) if (!this.save.rubbings.includes(ins.id)) this.save.rubbings.push(ins.id)
+  }
+
+  private collectPublic(): void {
+    for (const art of ARTIFACTS) for (const f of art.fragments) if (!this.save.fragments.includes(f)) this.save.fragments.push(f)
   }
 
   private forceTouchPublic(on: boolean): void {
