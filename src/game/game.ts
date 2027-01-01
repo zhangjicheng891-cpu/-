@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { GameAudio } from './audio.ts'
 import { Hud } from './hud.ts'
-import { wrapAngle } from './math.ts'
+import { markerAngle } from './compass.ts'
 import { Player } from './player.ts'
 import { World } from './world.ts'
 import { districtAt } from './worldgen.ts'
@@ -55,13 +55,19 @@ export class Game {
   private restoreDrag = false
   private restoreSelected = 'ding-a'
   private saveTimer = 0
+  private glideToGate = 0
   private city: CityLibrary
 
   constructor(canvas: HTMLCanvasElement, city: CityLibrary, cc0: Cc0Library | null = null) {
     this.canvas = canvas
     this.city = city
-    this.hud.showLoading('正在生成澜城…')
+    this.hud.showLoading('正在生成澜城…', 0.7)
     this.world = new World(canvas, city, cc0)
+    this.world.onDistrictProgress = (text, progress) => {
+      if (this.mode === 'playing' || this.mode === 'restore' || this.mode === 'journal' || this.mode === 'puzzle') {
+        this.hud.showDistrictLoad(text, progress)
+      }
+    }
     this.touch = new TouchControls({
       onPause: () => this.togglePause(),
       onTool: (tool) => this.selectTool(tool),
@@ -71,7 +77,7 @@ export class Game {
     this.syncTouchMode()
     for (const ins of INSCRIPTIONS) this.silt.set(ins.id, this.save.brushed.includes(ins.id) ? 0 : 1)
     this.applySaveToWorld()
-    void this.world.preloadSlice().then(() => {
+    void this.world.preloadSlice((text, progress) => this.hud.showLoading(text, progress)).then(() => {
       this.applySaveToWorld()
       this.hud.hideLoading()
       this.hud.showTitle()
@@ -82,14 +88,20 @@ export class Game {
 
   private bind(): void {
     window.addEventListener('resize', () => this.world.resize())
+    window.addEventListener('orientationchange', () => this.world.resize())
+    window.visualViewport?.addEventListener('resize', () => this.world.resize())
     window.addEventListener('keydown', (e) => this.onKey(e, true))
     window.addEventListener('keyup', (e) => this.onKey(e, false))
     window.addEventListener('mousemove', (e) => this.onMouse(e))
     this.canvas.addEventListener('mousedown', (e) => this.onCanvasDown(e))
     this.canvas.addEventListener('click', (e) => this.onCanvasClick(e))
+    this.canvas.addEventListener('pointerdown', (e) => this.onRestorePointerDown(e))
     window.addEventListener('pointermove', (e) => this.onRestoreDrag(e))
     window.addEventListener('mouseup', () => {
       this.player.dragging = false
+      this.restoreDrag = false
+    })
+    window.addEventListener('pointerup', () => {
       this.restoreDrag = false
     })
     document.addEventListener('pointerlockchange', () => {
@@ -184,6 +196,7 @@ export class Game {
       this.persist()
       this.mode = 'playing'
       this.hud.showPlay()
+      this.glideToGate = 1.4
       this.requestLock()
       return
     }
@@ -228,15 +241,37 @@ export class Game {
     void e
   }
 
+  private restorePieceKey(index: number): string {
+    return ['ding-a', 'ding-b', 'ding-c', 'vase-a', 'bi-a'][index] ?? 'ding-a'
+  }
+
+  private onRestorePointerDown(e: PointerEvent): void {
+    if (this.mode !== 'restore') return
+    const rect = this.canvas.getBoundingClientRect()
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(ndc, this.world.camera)
+    const index = this.world.pickRestorePiece(ray.ray.origin, ray.ray.direction)
+    if (index >= 0) this.restoreSelected = this.restorePieceKey(index)
+    this.restoreDrag = true
+  }
+
   private onRestoreDrag(e: PointerEvent): void {
     if (this.mode !== 'restore' || !this.restoreDrag) return
     const id = this.restoreSelected
-    const next = (this.restoreTurns.get(id) ?? 40) + e.movementX * 0.6
-    this.restoreTurns.set(id, next)
+    const yaw = (this.restoreTurns.get(id) ?? 40) + e.movementX * 0.55
+    const pitchKey = `${id}-x`
+    const pitch = (this.restoreTurns.get(pitchKey) ?? 18) + e.movementY * 0.4
+    this.restoreTurns.set(id, yaw)
+    this.restoreTurns.set(pitchKey, pitch)
     this.syncRestore3D()
-    if (Math.abs((((next % 360) + 360) % 360)) < 12 || Math.abs((((next % 360) + 360) % 360) - 360) < 12) {
+    const yawN = ((yaw % 360) + 360) % 360
+    const pitchN = ((pitch % 360) + 360) % 360
+    if ((yawN < 12 || yawN > 348) && (pitchN < 14 || pitchN > 346)) {
       this.restoreTurns.set(id, 0)
+      this.restoreTurns.set(pitchKey, 0)
       this.hud.toast('残片吻合')
+      this.syncRestore3D()
     }
   }
 
@@ -628,6 +663,9 @@ export class Game {
     this.mode = 'restore'
     this.hud.setRestore(true)
     this.renderRestore()
+    void this.city.loadIds(['fragment_ding', 'fragment_ding_b', 'fragment_ding_c', 'fragment_vase', 'fragment_bi', 'ding', 'celadon_vase', 'jade_bi']).then(() => {
+      if (this.mode === 'restore') this.syncRestore3D()
+    })
     this.syncRestore3D()
     document.exitPointerLock()
   }
@@ -648,7 +686,7 @@ export class Game {
         })
         .join('')
       return `<section class="restore-card"><h3>${art.name}</h3><p class="muted">${
-        done ? '已陈列于船坞架上。' : have ? '旋转残片至 0° 附近即可吻合。' : '尚未集齐残片。'
+        done ? '已陈列于船坞架上。' : have ? '拖动残片旋转，靠近吻合处会吸附发光。按钮仅作备用。' : '尚未集齐残片。'
       }</p>${pieces}<button type="button" data-assemble="${art.id}" ${have && !done ? '' : 'disabled'}>尝试合拢</button></section>`
     }).join('')
   }
@@ -656,10 +694,17 @@ export class Game {
   private syncRestore3D(): void {
     const turns: Record<string, number> = {
       fragment_ding: this.restoreTurns.get('ding-a') ?? 40,
+      'fragment_ding-x': this.restoreTurns.get('ding-a-x') ?? 18,
+      fragment_ding_b: this.restoreTurns.get('ding-b') ?? 40,
+      'fragment_ding_b-x': this.restoreTurns.get('ding-b-x') ?? 18,
+      fragment_ding_c: this.restoreTurns.get('ding-c') ?? 40,
+      'fragment_ding_c-x': this.restoreTurns.get('ding-c-x') ?? 18,
       fragment_vase: this.restoreTurns.get('vase-a') ?? 40,
+      'fragment_vase-x': this.restoreTurns.get('vase-a-x') ?? 18,
       fragment_bi: this.restoreTurns.get('bi-a') ?? 40,
+      'fragment_bi-x': this.restoreTurns.get('bi-a-x') ?? 18,
     }
-    this.world.showRestorePieces(turns)
+    this.world.showRestorePieces(turns, this.save.restored.includes('ding'))
   }
 
   private onRestoreClick(e: Event): void {
@@ -770,6 +815,32 @@ export class Game {
         underwater: this.player.underwater,
         lowAir: false,
       })
+      const depth = this.player.onDeck ? 0 : Math.max(0, -this.player.pos.y)
+      const district = this.player.onDeck
+        ? 'deck'
+        : districtAt(this.player.pos.x, this.player.pos.z, this.world.sampleHeight(this.player.pos.x, this.player.pos.z))
+      this.hud.update({
+        dt,
+        oil: this.save.lanternOil,
+        air: this.save.bellAir,
+        depth,
+        district,
+        yaw: this.player.yaw,
+        tool: this.tool,
+        bound: false,
+        lowAir: false,
+        marks: this.player.onDeck
+          ? [{ label: '船坞甲板', angle: 0 }]
+          : [
+              { label: '船坞', pos: { x: 0, z: 46 } },
+              { label: '城门', pos: { x: 0, z: 12 } },
+              { label: '市坊', pos: { x: 0, z: -20 } },
+              { label: '宫殿', pos: { x: 0, z: -62 } },
+            ].map((b) => ({
+              label: b.label,
+              angle: markerAngle(b.pos.x - this.player.pos.x, b.pos.z - this.player.pos.z, this.player.yaw),
+            })),
+      })
     }
     if (this.mode === 'restore') this.world.viewmodel.group.visible = false
     this.touch.setPlayVisible(this.mode === 'playing')
@@ -782,11 +853,18 @@ export class Game {
       const look = this.touch.consumeLook()
       if (look.dx || look.dy) this.player.look(look.dx, look.dy)
     }
+    if (this.glideToGate > 0 && !this.shotLock) {
+      this.glideToGate = Math.max(0, this.glideToGate - dt)
+      this.player.yaw = 0
+      this.player.pos.z -= dt * 2.2
+    }
     const move = this.shotLock ? { swimming: false, nearBound: false, splashed: false } : this.player.update(dt, this.activeKeys(), this.world)
     this.player.applyCamera(this.world.camera)
     const depth = this.player.onDeck ? 0 : Math.max(0, -this.player.pos.y)
     const district = this.player.onDeck ? 'deck' : districtAt(this.player.pos.x, this.player.pos.z, this.world.sampleHeight(this.player.pos.x, this.player.pos.z))
-    if (district !== 'deck') void this.world.ensureDistrict(district)
+    if (district !== 'deck') {
+      void this.world.ensureDistrict(district).finally(() => this.hud.hideDistrictLoad())
+    }
     this.world.updateAtmosphere(dt, this.world.camera.position.y, this.player.pos.x, this.player.pos.z)
     this.world.updateDecor(dt, this.time)
 
@@ -836,7 +914,7 @@ export class Game {
       { label: '宫殿', pos: new THREE.Vector3(0, 0, -62) },
     ].map((b) => ({
       label: b.label,
-      angle: wrapAngle(Math.atan2(b.pos.x - this.player.pos.x, b.pos.z - this.player.pos.z) - this.player.yaw),
+      angle: markerAngle(b.pos.x - this.player.pos.x, b.pos.z - this.player.pos.z, this.player.yaw),
     }))
 
     this.hud.update({
@@ -875,6 +953,8 @@ export class Game {
         this.player.pitch = pitch
         this.player.vel.set(0, 0, 0)
       },
+      ensureDistrict: (id: 'gate' | 'market' | 'palace' | 'tower' | 'tomb') => this.world.ensureDistrict(id),
+      markerAngle: (dx: number, dz: number, yaw: number) => markerAngle(dx, dz, yaw),
       getState: () => ({
         mode: this.mode,
         oil: this.save.lanternOil,
@@ -892,6 +972,7 @@ export class Game {
         calls: this.world.lastCalls,
         frames: this.world.frames,
         viewmodelGlb: this.world.viewmodel.usedGlb,
+        restorePieces: this.world.restorePieces.length,
       }),
       look: (yaw: number, pitch: number) => {
         this.player.yaw = yaw
@@ -1018,7 +1099,7 @@ export class Game {
       aimMirror: (index = 0) => {
         const mirror = this.world.mirrors[index]
         if (!mirror) return
-        this.player.pos.set(mirror.position.x, mirror.position.y + 0.35, mirror.position.z + 2.4)
+        this.player.pos.set(mirror.position.x, mirror.position.y + 1.15, mirror.position.z + 2.2)
         this.player.yaw = Math.atan2(-(mirror.position.x - this.player.pos.x), -(mirror.position.z - this.player.pos.z))
         this.player.pitch = 0
         this.player.applyCamera(this.world.camera)
@@ -1101,14 +1182,14 @@ export class Game {
       this.save.puzzles.mirrorsSolved = true
       this.world.setMirrors([0, 0.55, -0.35])
       this.world.setBeamVisible(true, true)
-      this.player.pos.set(-3.2, h(-3.2, -61.3) + 1.95, -61.3)
-      lookAt(-3.2, h(-3.2, -63.5) + 1.7, -63.5)
+      this.player.pos.set(-2.05, h(-2.05, -62.35) + 1.5, -62.35)
+      lookAt(-3.2, h(-3.2, -63.5) + 1.15, -63.5)
     } else if (name === 'restore') {
       this.tool = 'compass'
       this.collectPublic()
       this.player.onDeck = true
-      this.player.pos.set(-2.4, 9.55, 45.6)
-      lookAt(-3.2, 9.4, 45.2)
+      this.player.pos.set(0.2, 10.55, 47.8)
+      lookAt(0.2, 11.35, 45.2)
       this.openRestore()
     } else if (name === 'palace') {
       this.tool = 'compass'
@@ -1116,12 +1197,25 @@ export class Game {
       this.save.puzzles.mirrorsSolved = true
       this.world.setMirrors([0, 0.55, -0.35])
       this.world.setBeamVisible(true, true)
-      this.player.pos.set(0.05, h(0.05, -64.4) + 2.2, -64.4)
-      lookAt(0, h(0, -69.2) + 1.85, -69.2)
+      this.player.pos.set(0.15, h(0.15, -63.6) + 2.05, -63.6)
+      lookAt(0, h(0, -69.2) + 2.05, -69.2)
+      this.player.pitch += 0.06
     } else if (name === 'hall') {
       this.tool = 'compass'
-      this.player.pos.set(-6.6, h(-6.6, -10.8) + 3.15, -10.8)
-      lookAt(-12.0, h(-12.0, -17.6) + 3.6, -17.6)
+      this.player.pos.set(-7.4, h(-7.4, -12.2) + 2.85, -12.2)
+      lookAt(-12.0, h(-12.0, -17.6) + 4.15, -17.6)
+    } else if (name === 'eave') {
+      this.tool = 'lantern'
+      this.lampOn = true
+      this.player.pos.set(-11.2, h(-11.2, -15.6) + 2.55, -15.6)
+      lookAt(-12.0, h(-12.0, -17.4) + 4.35, -17.2)
+    } else if (name === 'bellclose') {
+      this.tool = 'compass'
+      const bell = this.world.bells[2] ?? this.world.bells[0]
+      if (bell) {
+        this.player.pos.set(bell.position.x + 0.15, bell.position.y + 0.85, bell.position.z + 1.55)
+        lookAt(bell.position.x, bell.position.y + 0.7, bell.position.z)
+      }
     } else if (name === 'mobile') {
       this.tool = 'compass'
       this.player.pos.set(2.2, h(2.2, 23.4) + 3.3, 23.4)

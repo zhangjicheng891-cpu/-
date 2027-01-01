@@ -23,6 +23,8 @@ import {
   SKY_VERT,
   WATER_FRAG,
   WATER_VERT,
+  KINTSUGI_FRAG,
+  KINTSUGI_VERT,
 } from './shaders.ts'
 import { createTextureLibrary, type TextureLibrary } from './textures.ts'
 import { loadQuality, settingsFor, type QualitySettings, type QualityTier } from './quality.ts'
@@ -86,6 +88,8 @@ export class World {
   gateRings: THREE.Group[] = []
   bells: THREE.Group[] = []
   mirrors: THREE.Group[] = []
+  mallet: THREE.Group | null = null
+  private malletSwing = 0
   beam: THREE.Mesh
   palaceSeal: THREE.Mesh
   tombSeal: THREE.Mesh
@@ -105,14 +109,18 @@ export class World {
   private manta: THREE.Group | null = null
   private lanternLights: THREE.PointLight[] = []
   private props: THREE.Object3D[] = []
+  private readonly propFrustum = new THREE.Frustum()
+  private readonly propProj = new THREE.Matrix4()
   private loadedDistricts = new Set<string>(['base'])
+  private districtLoads = new Map<string, Promise<void>>()
+  onDistrictProgress: ((text: string, progress: number) => void) | null = null
 
   constructor(canvas: HTMLCanvasElement, city: CityLibrary, cc0: Cc0Library | null = null) {
     this.city = city
     this.cc0 = cc0
     this.height = new HeightField()
     this.quality = settingsFor(loadQuality())
-    this.camera = new THREE.PerspectiveCamera(70, 1, 0.08, 78)
+    this.camera = new THREE.PerspectiveCamera(70, 1, 0.08, 240)
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -121,10 +129,10 @@ export class World {
       preserveDrawingBuffer: true,
     })
     this.renderer.setPixelRatio(this.quality.dpr)
-    this.renderer.setSize(window.innerWidth, window.innerHeight)
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.18
+    this.renderer.toneMappingExposure = 1.28
     this.renderer.shadowMap.enabled = false
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
@@ -138,7 +146,7 @@ export class World {
       underwater: { value: 1 },
     }
 
-    this.scene.fog = new THREE.FogExp2(0xb8924e, 0.013)
+    this.scene.fog = new THREE.FogExp2(0xb8924e, 0.0062)
     this.scene.background = new THREE.Color('#b8924e')
     this.scene.add(this.hemi, this.ambient, this.sun, this.sun.target)
     this.camera.add(this.fill)
@@ -178,36 +186,48 @@ export class World {
   }
 
   async ensureDistrict(id: DistrictId): Promise<void> {
-    if (this.loadedDistricts.has(id) || id === 'rim') return
-    this.loadedDistricts.add(id)
+    if (id === 'rim' || this.loadedDistricts.has(id)) return
+    const pending = this.districtLoads.get(id)
+    if (pending) return pending
+    const task = this.loadDistrict(id)
+    this.districtLoads.set(id, task)
+    try {
+      await task
+    } finally {
+      this.districtLoads.delete(id)
+    }
+  }
+
+  private async loadDistrict(id: DistrictId): Promise<void> {
+    const report = (text: string, progress: number) => this.onDistrictProgress?.(text, progress)
     if (id === 'gate') {
-      await this.city.loadIds(CITY_GATE_IDS)
+      await this.city.loadIds(CITY_GATE_IDS, report)
       this.placeGate()
     } else if (id === 'market') {
-      await this.city.loadIds(CITY_MARKET_IDS)
+      await this.city.loadIds(CITY_MARKET_IDS, report)
       this.placeMarket()
     } else if (id === 'palace') {
-      await this.city.loadIds(CITY_PALACE_IDS)
+      await this.city.loadIds(CITY_PALACE_IDS, report)
       this.placePalace()
     } else if (id === 'tower') {
-      await this.city.loadIds(CITY_TOWER_IDS)
+      await this.city.loadIds(CITY_TOWER_IDS, report)
       this.placeTower()
     } else if (id === 'tomb') {
-      await this.city.loadIds(CITY_TOMB_IDS)
+      await this.city.loadIds(CITY_TOMB_IDS, report)
       this.placeTomb()
     }
+    this.loadedDistricts.add(id)
     this.buildOvergrowth()
     this.flushInstances()
   }
 
-  async preloadSlice(): Promise<void> {
+  async preloadSlice(onProgress?: (text: string, progress: number) => void): Promise<void> {
+    onProgress?.('正在装载城门牌坊…', 0.72)
     await this.ensureDistrict('gate')
-    await this.ensureDistrict('market')
-    await this.ensureDistrict('palace')
-    await this.ensureDistrict('tower')
-    await this.ensureDistrict('tomb')
+    onProgress?.('城门已可进入，其余城区靠近后再装载', 0.92)
     this.buildFauna()
     this.buildFishSchools()
+    onProgress?.('澜城就绪', 1)
   }
 
   sampleHeight(x: number, z: number): number {
@@ -215,12 +235,14 @@ export class World {
   }
 
   resize(): void {
-    const w = window.innerWidth
-    const h = window.innerHeight
+    const w = Math.max(1, Math.round(window.innerWidth))
+    const h = Math.max(1, Math.round(window.innerHeight))
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
     this.renderer.setPixelRatio(this.quality.dpr)
-    this.renderer.setSize(w, h)
+    this.renderer.setSize(w, h, false)
+    this.renderer.domElement.style.width = '100%'
+    this.renderer.domElement.style.height = '100dvh'
     this.post.setSize(w, h, this.quality.dpr)
   }
 
@@ -254,7 +276,8 @@ export class World {
     const depth = Math.max(0, -camY)
     const fog = new THREE.Color(palette.color)
     fog.lerp(new THREE.Color('#061018'), Math.min(0.42, depth * 0.012) + night * 0.35)
-    const density = palette.density + depth * 0.00022
+    const heightFog = THREE.MathUtils.clamp(0.72 + depth * 0.018, 0.72, 1.18)
+    const density = (palette.density + depth * 0.00012) * heightFog
     const underwater = camY < 0.15
     this.uniforms.underwater.value = underwater ? 1 : 0
     this.skyMat.uniforms.uUnderwater.value = underwater ? 1 : 0
@@ -266,16 +289,18 @@ export class World {
     sceneFog.density = density
     this.scene.background = fog
     this.water.visible = true
-    this.ambient.intensity = district === 'palace' || district === 'tomb' ? 0.22 : 0.36
-    this.hemi.intensity = district === 'gate' ? 1.05 : district === 'tomb' ? 0.42 : 0.78
-    this.fill.intensity = district === 'palace' || district === 'tomb' ? 0.35 : 0.7
+    this.ambient.intensity = district === 'palace' || district === 'tomb' ? 0.28 : 0.4
+    this.hemi.intensity = district === 'gate' ? 1.2 : district === 'tomb' ? 0.5 : 0.95
+    this.hemi.groundColor.set(district === 'palace' ? 0x3a2a22 : 0x3a4a38)
+    this.fill.intensity = district === 'palace' || district === 'tomb' ? 0.55 : 0.85
     for (const light of this.lanternLights) {
-      light.intensity = district === 'palace' || district === 'tomb' || district === 'base' ? 2.4 : 1.1
+      light.intensity = district === 'palace' || district === 'tomb' || district === 'base' ? 3.1 : 1.6
     }
   }
 
   updateDecor(dt: number, time: number): void {
     this.uniforms.time.value = time
+    this.tickMallet(dt)
     const pos = this.plankton.geometry.getAttribute('position') as THREE.BufferAttribute
     for (let i = 0; i < pos.count; i++) {
       pos.setY(i, pos.getY(i) + Math.sin(time * 0.4 + i) * 0.002)
@@ -320,16 +345,34 @@ export class World {
       crush: false,
       droplet: opts.underwater ? 0.02 : 0,
     })
-    for (const batch of this.instanceBatches) batch.update(this.camera, 96, 38)
+    const wide = this.camera.aspect > 1.7
+    for (const batch of this.instanceBatches) batch.update(this.camera, wide ? 42 : 56, wide ? 28 : 36)
   }
 
   render(): void {
     const cam = this.camera.position
+    const smallCull = this.camera.aspect > 1.7 ? 28 : 34
+    this.camera.updateMatrixWorld()
+    this.propFrustum.setFromProjectionMatrix(
+      this.propProj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse),
+    )
     for (const prop of this.props) {
-      prop.visible = prop.position.distanceTo(cam) < 36
+      if ((prop as THREE.InstancedMesh).isInstancedMesh) {
+        prop.visible = true
+        continue
+      }
+      const sphere = prop.userData.cullSphere as THREE.Sphere | undefined
+      const radius = sphere?.radius ?? 1.2
+      const cull = radius > 3.2 ? 82 : smallCull
+      if (prop.position.distanceTo(cam) - radius >= cull) {
+        prop.visible = false
+        continue
+      }
+      prop.visible = !sphere || this.propFrustum.intersectsSphere(sphere)
     }
     this.renderer.info.autoReset = false
     this.renderer.info.reset()
+    this.syncRestoreAnchor()
     this.post.render(this.scene, this.camera)
     this.lastTriangles = this.renderer.info.render.triangles
     this.lastCalls = this.renderer.info.render.calls
@@ -352,7 +395,7 @@ export class World {
 
   setMirrors(angles: number[]): void {
     this.mirrors.forEach((mirror, i) => {
-      mirror.rotation.y = angles[i] ?? 0
+      mirror.rotation.y = Math.PI + (angles[i] ?? 0)
     })
   }
 
@@ -374,6 +417,7 @@ export class World {
   pickPuzzle(origin: THREE.Vector3, dir: THREE.Vector3): { kind: 'gate' | 'bell' | 'mirror'; index: number } | null {
     const ray = new THREE.Raycaster(origin, dir, 0.1, 12)
     const targets = [...this.gateRings, ...this.bells, ...this.mirrors]
+    for (const target of targets) target.updateMatrixWorld(true)
     const hits = ray.intersectObjects(targets, true)
     if (!hits.length) return null
     let obj: THREE.Object3D | null = hits[0].object
@@ -386,6 +430,27 @@ export class World {
     const bell = this.bells[index]
     if (!bell) return
     bell.rotation.z = Math.sin(time * 18) * 0.18
+    this.malletSwing = 1
+    if (this.mallet) {
+      this.mallet.position.x = bell.position.x
+      this.mallet.position.z = bell.position.z + 0.55
+      this.mallet.rotation.x = -0.9
+    }
+  }
+
+  tickMallet(dt: number): void {
+    if (!this.mallet || this.malletSwing <= 0) return
+    this.malletSwing = Math.max(0, this.malletSwing - dt * 2.4)
+    this.mallet.rotation.x = -0.2 - Math.sin((1 - this.malletSwing) * Math.PI) * 0.9
+  }
+
+  pickRestorePiece(origin: THREE.Vector3, dir: THREE.Vector3): number {
+    const ray = new THREE.Raycaster(origin, dir, 0.05, 4)
+    const hits = ray.intersectObjects(this.restorePieces, true)
+    if (!hits.length) return -1
+    let obj: THREE.Object3D | null = hits[0].object
+    while (obj && !this.restorePieces.includes(obj as THREE.Group)) obj = obj.parent
+    return obj ? this.restorePieces.indexOf(obj as THREE.Group) : -1
   }
 
   setSeals(palaceOpen: boolean, tombOpen: boolean): void {
@@ -393,38 +458,107 @@ export class World {
     this.tombSeal.visible = !tombOpen
   }
 
-  showRestorePieces(turns: Record<string, number>): void {
+  showRestorePieces(turns: Record<string, number>, assembled = false): void {
     this.restoreRoot.clear()
     this.restorePieces = []
     const ids = ['fragment_ding', 'fragment_ding_b', 'fragment_ding_c', 'fragment_vase', 'fragment_bi']
     ids.forEach((id, i) => {
-      const piece = this.city.clone(id)
-      if (!piece) return
-      piece.position.set(-0.95 + (i % 3) * 0.38, -0.28 + Math.floor(i / 3) * 0.28, -1.15)
-      piece.rotation.y = ((turns[id] ?? 40) * Math.PI) / 180
-      piece.rotation.x = 0.45
-      piece.scale.setScalar(0.42)
-      const snapped = Math.abs((((turns[id] ?? 40) % 360) + 360) % 360) < 14
-      if (snapped) {
+      const source = this.city.clone(id) ?? new THREE.Group()
+      if (source.children.length === 0) {
+        source.add(
+          new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.22, 0.18),
+            new THREE.MeshStandardMaterial({ color: 0xc4a060, metalness: 0.7, roughness: 0.35 }),
+          ),
+        )
+      }
+      source.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(source)
+      const size = box.getSize(new THREE.Vector3())
+      const center = box.getCenter(new THREE.Vector3())
+      const maxDim = Math.max(size.x, size.y, size.z, 0.001)
+      source.position.sub(center)
+      const piece = new THREE.Group()
+      piece.userData.restoreId = id
+      piece.add(source)
+      piece.position.set(-0.36 + (i % 3) * 0.34, 0.2 - Math.floor(i / 3) * 0.32, -0.96)
+      const yaw = ((turns[id] ?? 40) * Math.PI) / 180
+      const pitch = ((turns[`${id}-x`] ?? 18) * Math.PI) / 180
+      piece.rotation.y = yaw
+      piece.rotation.x = pitch
+      piece.scale.setScalar(0.3 / maxDim)
+      piece.frustumCulled = false
+      const snapped =
+        Math.abs((((turns[id] ?? 40) % 360) + 360) % 360) < 14 &&
+        Math.abs((((turns[`${id}-x`] ?? 18) % 360) + 360) % 360) < 16
+      const color = id.includes('bi') ? 0x3dcf8a : id.includes('vase') ? 0x3cb8a8 : 0xc4842a
+      const metal = id.includes('bi') ? 0.08 : id.includes('vase') ? 0.18 : 0.78
+      piece.traverse((node) => {
+        const mesh = node as THREE.Mesh
+        if (!mesh.isMesh) return
+        mesh.material = new THREE.MeshStandardMaterial({
+          color,
+          metalness: metal,
+          roughness: id.includes('bi') ? 0.26 : 0.34,
+          depthTest: false,
+          side: THREE.DoubleSide,
+          fog: false,
+          envMapIntensity: 0.9,
+        })
+        mesh.renderOrder = 80
+        mesh.frustumCulled = false
+      })
+      if (snapped || assembled) {
         const glow = new THREE.Mesh(
-          new THREE.TorusGeometry(0.22, 0.012, 6, 18),
-          new THREE.MeshBasicMaterial({ color: 0xe0b040 }),
+          new THREE.TorusGeometry(0.16, 0.01, 6, 18),
+          new THREE.MeshBasicMaterial({ color: 0xe0b040, depthTest: false, toneMapped: false, fog: false }),
         )
         glow.rotation.x = Math.PI / 2
+        glow.renderOrder = 31
         piece.add(glow)
       }
       this.restoreRoot.add(piece)
       this.restorePieces.push(piece)
     })
+    if (assembled) {
+      const seam = new THREE.Mesh(
+        new THREE.TorusGeometry(0.34, 0.012, 8, 28),
+        new THREE.ShaderMaterial({
+          uniforms: { uTime: { value: 0 }, uGlow: { value: 1 } },
+          vertexShader: KINTSUGI_VERT,
+          fragmentShader: KINTSUGI_FRAG,
+          transparent: true,
+          depthWrite: false,
+        }),
+      )
+      seam.position.set(-0.3, -0.05, -1.05)
+      this.restoreRoot.add(seam)
+    }
+    const key = new THREE.PointLight(0xffe2b8, 3.4, 3.2, 1.4)
+    key.position.set(0.18, 0.22, -0.42)
+    this.restoreRoot.add(key)
+    const rim = new THREE.PointLight(0x8ec8d8, 1.6, 2.8, 1.6)
+    rim.position.set(-0.28, 0.08, -0.7)
+    this.restoreRoot.add(rim)
     this.restoreRoot.visible = true
-    this.camera.add(this.restoreRoot)
-    this.restoreRoot.position.set(-0.15, -0.05, 0)
-    this.restoreRoot.quaternion.identity()
+    if (this.restoreRoot.parent !== this.scene) this.scene.add(this.restoreRoot)
+    this.syncRestoreAnchor()
+  }
+
+  syncRestoreAnchor(): void {
+    if (!this.restoreRoot.visible) return
+    this.camera.updateMatrixWorld(true)
+    this.restoreRoot.position.copy(this.camera.position)
+    this.restoreRoot.quaternion.copy(this.camera.quaternion)
+    this.restoreRoot.translateX(-0.12)
+    this.restoreRoot.translateY(-0.06)
+    this.restoreRoot.updateMatrixWorld(true)
   }
 
   hideRestorePieces(): void {
     this.restoreRoot.visible = false
     this.restoreRoot.clear()
+    if (this.restoreRoot.parent !== this.scene) this.scene.add(this.restoreRoot)
   }
 
   showRestored(ids: string[]): void {
@@ -554,9 +688,9 @@ export class World {
     })
     for (let i = 0; i < this.quality.godRays; i++) {
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 2.4, 22, 8, 1, true), mat)
-      const palace = i < 3
-      shaft.position.set(palace ? -1.6 + i * 1.6 : randRange(-18, 18), palace ? this.sampleHeight(0, -66) + 4.2 : -8, palace ? -66 : randRange(-10, 30))
-      if (palace) shaft.scale.set(0.7, 0.45, 0.7)
+      const palace = i < 4
+      shaft.position.set(palace ? -1.8 + i * 1.2 : randRange(-18, 18), palace ? this.sampleHeight(0, -67.4) + 3.1 : -8, palace ? -67.6 : randRange(-10, 30))
+      if (palace) shaft.scale.set(0.42, 0.32, 0.42)
       this.shafts.push(shaft)
       this.scene.add(shaft)
     }
@@ -640,6 +774,9 @@ export class World {
     this.props.push(node)
     node.updateMatrixWorld(true)
     const box = new THREE.Box3().setFromObject(node)
+    const sphere = new THREE.Sphere()
+    box.getBoundingSphere(sphere)
+    node.userData.cullSphere = sphere
     if (id !== 'palace_hall' && id !== 'hall_xieshan' && id !== 'hall_wudian' && box.max.y - box.min.y > 1.4) {
       this.colliders.push(box)
     }
@@ -651,6 +788,7 @@ export class World {
     const y = this.sampleHeight(x, z) + yOff
     if (lamp) {
       lamp.position.set(x, y, z)
+      lamp.userData.cullSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), 1.4)
       this.scene.add(lamp)
       this.props.push(lamp)
     }
@@ -688,6 +826,9 @@ export class World {
     this.addLantern(-2.2, 46.4, 10.2)
     this.addLantern(2.4, 46.2, 10.2)
     this.addLantern(0.2, 42.2, 3.2, 0xffd090)
+    for (const z of [38, 33, 28, 23, 18]) {
+      this.addLantern(z % 2 === 0 ? -1.6 : 1.6, z, 2.6, 0xffc878)
+    }
   }
 
   private placeGate(): void {
@@ -735,7 +876,8 @@ export class World {
     this.addSilt('palace-ding', 6.2, -68, 1.2, 1.1)
     for (let i = 0; i < 3; i++) {
       const mirror = this.city.clone('bronze_mirror') ?? new THREE.Group()
-      mirror.position.set(-3.2 + i * 3.2, this.sampleHeight(-3.2 + i * 3.2, -63.5) + 1.45, -63.5)
+      mirror.position.set(-3.2 + i * 3.2, this.sampleHeight(-3.2 + i * 3.2, -63.5) + 0.02, -63.5)
+      mirror.rotation.y = Math.PI
       mirror.userData.puzzle = 'mirror'
       mirror.userData.index = i
       this.scene.add(mirror)
@@ -748,6 +890,12 @@ export class World {
     this.addLantern(-5, -64, 3.8, 0xffc070)
     this.addLantern(5, -64, 3.8, 0xffc070)
     this.addLantern(0, -70, 4.4, 0xffa050)
+    const throneKey = new THREE.SpotLight(0xffd2a0, 4.2, 16, 0.42, 0.45, 1.1)
+    throneKey.position.set(0.4, this.sampleHeight(0, -66) + 4.6, -64.2)
+    throneKey.target.position.set(0, this.sampleHeight(0, -69.2) + 1.7, -69.2)
+    this.scene.add(throneKey, throneKey.target)
+    const eaveFill = new THREE.HemisphereLight(0xffe2c0, 0x6a5840, 0.35)
+    this.scene.add(eaveFill)
     const algae = new THREE.PointLight(0x66ffcc, 1.4, 12, 1.8)
     algae.position.set(2, this.sampleHeight(2, -67) + 1.2, -67)
     this.scene.add(algae)
@@ -758,14 +906,25 @@ export class World {
     this.placeClone('pagoda', 34, -36, 0, 0.92)
     this.placeClone('bell_tower', 28, -42, 0.2, 1)
     this.placeClone('stele', 34, -36.8, 0.4, 0.85)
+    this.placeClone('bell_rack', 27.9, -41.2, 0, 1)
     this.addSilt('tower-mural', 34, -36.8)
+    const bellScale = [1.28, 1.14, 1.0, 0.88, 0.76]
     for (let i = 0; i < 5; i++) {
       const bell = this.city.clone('bronze_bell') ?? new THREE.Group()
-      bell.position.set(25.2 + i * 1.35, this.sampleHeight(25.2 + i * 1.35, -42) + 2.4, -41.2)
+      const scale = bellScale[i] ?? 1
+      bell.scale.setScalar(scale)
+      bell.position.set(25.2 + i * 1.35, this.sampleHeight(25.2 + i * 1.35, -42) + 1.55, -41.2)
       bell.userData.puzzle = 'bell'
       bell.userData.index = i
       this.scene.add(bell)
       this.bells.push(bell)
+    }
+    const mallet = this.city.clone('mallet')
+    if (mallet) {
+      mallet.position.set(27.9, this.sampleHeight(27.9, -40.2) + 1.1, -40.2)
+      mallet.userData.mallet = true
+      this.scene.add(mallet)
+      this.mallet = mallet
     }
     this.addLantern(30, -40, 4.2)
   }
@@ -860,7 +1019,7 @@ export class World {
         const mesh = this.cc0?.clone(id)
         if (!mesh) continue
         applySwimShader(mesh, this.uniforms.time, id === 'barramundi-fish' ? 'fish' : 'fishX')
-        const home = new THREE.Vector3(cx + randRange(-7, 7), this.sampleHeight(cx, cz) + randRange(2.4, 5.2), cz + randRange(-7, 7))
+        const home = new THREE.Vector3(cx + randRange(-7, 7), this.sampleHeight(cx, cz) + randRange(1.6, 2.6), cz + randRange(-7, 7))
         mesh.position.copy(home)
         mesh.scale.setScalar(randRange(0.7, 1.05))
         this.scene.add(mesh)

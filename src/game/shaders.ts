@@ -202,12 +202,14 @@ void main() {
   col *= mix(1.0, 0.26, uNight);
   float horizon = 1.0 - smoothstep(0.0, 0.62, abs(viewDir.y));
   float distFade = 1.0 - exp(-uFogDensity * dist * 1.85);
-  col = mix(col, uFogColor, clamp(distFade * 0.72 + horizon * 0.35, 0.0, 1.0));
+    col = mix(col, uFogColor, clamp(distFade * 0.28 + horizon * 0.1, 0.0, 1.0));
   if (underwater) {
     float lookUp = smoothstep(-0.08, 0.42, viewDir.y);
-    alpha *= (0.55 + 0.45 * lookUp) * (1.0 - horizon * 0.12) * (1.0 - smoothstep(0.35, 0.95, distFade));
-    col = mix(col, uFogColor, clamp(horizon * 0.12 + distFade * 0.22, 0.0, 1.0));
-    col += vec3(0.18, 0.28, 0.22) * lookUp * (0.35 + 0.25 * sin(vWorld.x * 0.4 + uTime));
+    alpha *= (0.72 + 0.28 * lookUp) * (1.0 - horizon * 0.22) * (1.0 - smoothstep(0.42, 0.92, distFade));
+    col = mix(col, uFogColor, clamp(horizon * 0.42 + distFade * 0.28, 0.0, 1.0));
+    col += vec3(0.22, 0.34, 0.28) * lookUp * (0.45 + 0.3 * sin(vWorld.x * 0.4 + uTime));
+    float window = smoothstep(0.12, 0.78, lookUp);
+    col = mix(col, vec3(0.78, 0.88, 0.74), window * 0.28);
   }
   alpha = mix(alpha, underwater ? 0.0 : 1.0, clamp(distFade, 0.0, 1.0));
   gl_FragColor = vec4(col, alpha);
@@ -312,10 +314,14 @@ void main() {
   col *= mix(1.0, 0.38, uNight);
 
   float dist = length(vWorld - cameraPosition);
-  float fog = 1.0 - exp(-uFogDensity * dist * 1.85);
-  fog = max(fog, smoothstep(34.0, 92.0, dist));
-  float horizon = 1.0 - smoothstep(0.0, 0.48, abs(normalize(vWorld - cameraPosition).y));
-  fog = max(fog, horizon * smoothstep(6.0, 28.0, dist));
+  float fog = 1.0 - exp(-uFogDensity * dist * 2.85);
+  fog = max(fog, smoothstep(10.0, 34.0, dist));
+  float horizon = 1.0 - smoothstep(0.0, 0.72, abs(normalize(vWorld - cameraPosition).y));
+  fog = max(fog, horizon * smoothstep(3.0, 16.0, dist));
+  float heightFade = smoothstep(-22.0, -0.4, vWorld.y) * smoothstep(6.0, 24.0, dist);
+  fog = max(fog, heightFade);
+  float edge = smoothstep(42.0, 78.0, max(abs(vWorld.x), abs(vWorld.z)));
+  fog = max(fog, edge);
   col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
 }
@@ -406,11 +412,13 @@ void main() {
   float radial = abs(vUv.x - 0.5) * 2.0;
   float edge = 1.0 - smoothstep(0.15, 1.0, radial);
   float fade = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.42, vUv.y);
-  float n = sin(vWorld.x * 0.21 + uTime * 0.55) * sin(vWorld.z * 0.17 - uTime * 0.4);
-  float flicker = 0.72 + 0.28 * n;
+    float n = sin(vWorld.x * 0.21 + uTime * 0.55) * sin(vWorld.z * 0.17 - uTime * 0.4);
+  float n3 = sin(vWorld.x * 1.7 + vWorld.y * 0.9 - uTime * 1.1) * sin(vWorld.z * 1.35 + uTime * 0.7);
+  float dust = 0.55 + 0.45 * n3;
+  float flicker = 0.68 + 0.32 * n;
   float view = abs(dot(normalize(vNormalW), normalize(cameraPosition - vWorld)));
   float n2 = sin(vWorld.x * 0.73 - uTime * 0.8) * sin(vWorld.z * 0.61 + uTime * 0.5);
-  float a = edge * fade * 0.14 * flicker * (0.55 + 0.45 * n2) * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
+  float a = edge * fade * 0.22 * flicker * dust * (0.5 + 0.5 * n2) * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
   float dist = length(vWorld - cameraPosition);
   a *= exp(-uFogDensity * dist * 0.35);
   vec3 col = mix(vec3(0.78, 0.94, 1.0), uFogColor, 0.18);
@@ -526,8 +534,9 @@ void main() {
   col.g *= mix(1.0, 1.04, uUnderwater);
   col.b *= mix(1.0, 1.08, uUnderwater);
 
-  float vig = smoothstep(0.95, 0.28, r * uVignette);
-  col *= mix(1.0, vig, 0.55);
+  float vig = smoothstep(0.98, 0.32, r * uVignette);
+  col *= mix(1.0, vig, 0.42);
+  col = (col - 0.5) * 1.08 + 0.5;
 
   float o2Pulse = 0.5 + 0.5 * sin(uTime * 4.2);
   col = mix(col, vec3(0.15, 0.45, 0.7), uLowO2 * o2Pulse * smoothstep(0.35, 0.95, r) * 0.45);
@@ -538,5 +547,32 @@ void main() {
   col += vec3(0.08, 0.12, 0.14) * drop * uDroplet;
 
   gl_FragColor = vec4(col, 1.0);
+}
+`
+
+export const KINTSUGI_VERT = /* glsl */ `
+varying vec3 vNormalW;
+varying vec3 vWorld;
+void main() {
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vWorld = world.xyz;
+  vNormalW = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`
+
+export const KINTSUGI_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uGlow;
+varying vec3 vNormalW;
+varying vec3 vWorld;
+void main() {
+  vec3 N = normalize(vNormalW);
+  vec3 V = normalize(cameraPosition - vWorld);
+  float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.4);
+  float seam = smoothstep(0.35, 0.95, fres);
+  float pulse = 0.75 + 0.25 * sin(uTime * 3.0);
+  vec3 gold = vec3(0.95, 0.74, 0.28) * (0.55 + seam * 1.4) * pulse * uGlow;
+  gl_FragColor = vec4(gold, 0.35 + seam * 0.55);
 }
 `

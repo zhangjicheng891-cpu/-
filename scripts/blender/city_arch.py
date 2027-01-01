@@ -1,7 +1,7 @@
-"""Procedural Chinese sunken-city architecture for 《深蓝漂流》 v9.
+"""Procedural Chinese sunken-city architecture for 《深蓝漂流》 v10.
 
-Stone 牌坊, 歇山/庑殿 halls with colonnade and 斗拱, walkable palace interior,
-fractured artifact pieces, and a scaled soft brush. All geometry is original.
+Solid roof volumes with 檐椽/飞椽 and ridges, framed 槛墙/隔扇, 曾侯乙-style
+编钟, thin-disc 铜镜, and restoration vessels. All geometry is original.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import bpy
 
 from common import (
     add_bevel,
+    apply_transforms,
     cone,
     cube,
     cylinder,
@@ -53,6 +54,10 @@ def mats() -> dict[str, bpy.types.Material]:
         "wood": make_pbr_material("CityWood", MAPS["lacquer"], metallic=0.02, roughness=0.62, tint=(0.62, 0.44, 0.28)),
         "bristle": make_material("CityBristle", (0.55, 0.46, 0.32), roughness=0.92),
         "mural": make_pbr_material("CityMural", MAPS.get("mural", MAPS["plaque"]), metallic=0.0, roughness=0.78, tint=(1, 1, 1)),
+        "mirror": make_material("CityMirrorFace", (0.78, 0.62, 0.32), metallic=1.0, roughness=0.06),
+        "neoprene": make_material("CityNeoprene", (0.07, 0.08, 0.09), roughness=0.78),
+        "leather": make_material("CityLeather", (0.12, 0.09, 0.07), roughness=0.62),
+        "gold": make_material("CityKintsugi", (0.86, 0.68, 0.22), metallic=1.0, roughness=0.28),
     }
 
 
@@ -74,6 +79,20 @@ def dougong(name: str, loc: Sequence[float], scale: float, mat: bpy.types.Materi
     return join_objects(name, parts)
 
 
+def _roof_z(x: float, y: float, hw: float, hd: float, rise: float, eave: float, hip: bool, tile_amp: float = 0.038) -> float:
+    nx = abs(x) / max(hw, 1e-4)
+    ny = abs(y) / max(hd, 1e-4)
+    ridge = (1.0 - max(ny, nx * 0.15)) if hip else (1.0 - ny * 0.88)
+    z = rise * (max(ridge, 0.0) ** 0.92)
+    edge = max(nx, ny)
+    z += eave * (edge ** 1.7)
+    z += eave * 1.55 * ((nx * ny) ** 1.15)
+    z -= 0.04 * math.sin(nx * math.pi) * (1.0 - ny)
+    z += tile_amp * math.sin((x + 8.0) * 13.5) * (0.35 + 0.65 * ny)
+    z += tile_amp * 0.52 * math.sin((y + 4.0) * 15.0)
+    return z
+
+
 def curved_roof(
     name: str,
     width: float,
@@ -83,36 +102,27 @@ def curved_roof(
     mat: bpy.types.Material,
     loc: Sequence[float] = (0, 0, 0),
     hip: bool = True,
+    thickness: float = 0.28,
+    tile_amp: float = 0.038,
 ) -> bpy.types.Object:
-    segs_x = 28
-    segs_y = 20
+    """Solid roof volume: tiled top, boarded underside, closed eave rim."""
+    segs_x = 30
+    segs_y = 22
     mesh = bpy.data.meshes.new(name + "Mesh")
-    verts = []
-    faces = []
+    verts: list[tuple[float, float, float]] = []
+    faces: list[tuple[int, ...]] = []
     hw = width * 0.5
     hd = depth * 0.5
-    for iy in range(segs_y + 1):
-        v = iy / segs_y
-        y = -hd + depth * v
-        for ix in range(segs_x + 1):
-            u = ix / segs_x
-            x = -hw + width * u
-            nx = abs(x) / max(hw, 1e-4)
-            ny = abs(y) / max(hd, 1e-4)
-            if hip:
-                ridge = 1.0 - max(ny, nx * 0.15)
-            else:
-                ridge = 1.0 - ny * 0.88
-            z = rise * (ridge ** 0.92)
-            edge = max(nx, ny)
-            # 飞檐: eaves lift early, corners kick higher
-            z += eave * (edge ** 1.7)
-            z += eave * 1.55 * ((nx * ny) ** 1.15)
-            z -= 0.04 * math.sin(nx * math.pi) * (1.0 - ny)
-            # tile course ripples
-            z += 0.028 * math.sin((x + 8) * 11.0) * (0.35 + 0.65 * ny)
-            z += 0.016 * math.sin((y + 4) * 13.0)
-            verts.append((x + loc[0], y + loc[1], z + loc[2]))
+    top_n = (segs_x + 1) * (segs_y + 1)
+    for layer in (0.0, -thickness):
+        for iy in range(segs_y + 1):
+            y = -hd + depth * (iy / segs_y)
+            for ix in range(segs_x + 1):
+                x = -hw + width * (ix / segs_x)
+                z = _roof_z(x, y, hw, hd, rise, eave, hip, tile_amp) + layer
+                if layer < 0:
+                    z -= 0.012 * abs(math.sin((x + 3.0) * 9.0))
+                verts.append((x + loc[0], y + loc[1], z + loc[2]))
     for iy in range(segs_y):
         for ix in range(segs_x):
             a = iy * (segs_x + 1) + ix
@@ -120,52 +130,105 @@ def curved_roof(
             c = a + (segs_x + 1)
             d = c + 1
             faces.append((a, b, d, c))
+            faces.append((top_n + a, top_n + c, top_n + d, top_n + b))
+    def rim(i0: int, i1: int) -> None:
+        faces.append((i0, i1, top_n + i1, top_n + i0))
+    for ix in range(segs_x):
+        rim(ix, ix + 1)
+        rim(segs_y * (segs_x + 1) + ix + 1, segs_y * (segs_x + 1) + ix)
+    for iy in range(segs_y):
+        rim((iy + 1) * (segs_x + 1), iy * (segs_x + 1))
+        rim(iy * (segs_x + 1) + segs_x, (iy + 1) * (segs_x + 1) + segs_x)
     mesh.from_pydata(verts, [], faces)
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
-    solid = obj.modifiers.new("Solid", "SOLIDIFY")
-    solid.thickness = 0.07
     return _finish(obj, mat, 0.0)
 
 
-def roof_ornaments(prefix: str, width: float, z: float, tile, bronze) -> None:
-    ridge = cube(f"{prefix}-zhengji", (width * 0.58, 0.18, 0.22), (0, 0, z))
-    _finish(ridge, tile, 0.008)
+def roof_ornaments(prefix: str, width: float, depth: float, z: float, tile, bronze) -> None:
+    _finish(cube(f"{prefix}-zhengji", (width * 0.62, 0.22, 0.28), (0, 0, z)), tile, 0.008)
+    _finish(cube(f"{prefix}-ji-cap", (width * 0.58, 0.12, 0.08), (0, 0, z + 0.16)), tile, 0.004)
     for sx in (-1, 1):
-        chi = uv_sphere(f"{prefix}-chiwen-{sx}", 0.22, (sx * width * 0.30, 0, z + 0.28), 10, 8)
-        chi.scale = (0.7, 0.55, 1.35)
-        _finish(chi, bronze, 0.0)
-        horn = cone(f"{prefix}-horn-{sx}", 0.07, 0.28, (sx * width * 0.30, 0.08, z + 0.52), verts=6)
-        _finish(horn, bronze, 0.0)
-        for i, t in enumerate((0.16, 0.24, 0.32, 0.40)):
-            beast = cone(f"{prefix}-beast-{sx}-{i}", 0.055, 0.18, (sx * width * t, 0.04, z - 0.06 - i * 0.05), verts=6)
+        body = uv_sphere(f"{prefix}-chiwen-{sx}", 0.2, (sx * width * 0.30, 0, z + 0.22), 12, 8)
+        body.scale = (0.85, 0.48, 1.15)
+        apply_transforms(body)
+        _finish(body, bronze, 0.0)
+        _finish(cone(f"{prefix}-horn-{sx}", 0.055, 0.34, (sx * width * 0.30, -0.06, z + 0.52), rot=(0.45, 0, 0), verts=7), bronze, 0.0)
+        _finish(cube(f"{prefix}-chi-tail-{sx}", (0.16, 0.28, 0.1), (sx * width * 0.26, 0.12, z + 0.08)), bronze, 0.004)
+        for i, t in enumerate((0.14, 0.20, 0.26, 0.32, 0.38)):
+            beast = uv_sphere(f"{prefix}-beast-{sx}-{i}", 0.055, (sx * width * t, 0.02, z - 0.02 - i * 0.07), 8, 6)
+            beast.scale = (0.7, 0.55, 1.15)
+            apply_transforms(beast)
             _finish(beast, tile, 0.0)
-        hip = cube(f"{prefix}-chui-{sx}", (0.12, width * 0.02 + 1.8, 0.12), (sx * width * 0.40, 0, z - 0.42), (0.55 * sx, 0, 0))
-        _finish(hip, tile, 0.004)
+        _finish(cube(f"{prefix}-chui-{sx}", (0.14, 0.14, depth * 0.42), (sx * width * 0.46, 0, z - 0.55), (0.62 * sx, 0, 0)), tile, 0.004)
+        _finish(cube(f"{prefix}-qiang-{sx}", (0.1, depth * 0.28, 0.1), (sx * width * 0.42, depth * 0.18, z - 0.72), (0.4, 0.35 * sx, 0)), tile, 0.003)
 
 
-def lattice_panel(name: str, w: float, h: float, loc, mat, broken: bool = False) -> None:
-    frame = cube(f"{name}-frame", (w, 0.06, h), loc)
-    _finish(frame, mat, 0.004)
-    cols = 4
-    rows = 5
-    for i in range(cols):
-        x = loc[0] - w * 0.4 + i * (w * 0.8 / max(1, cols - 1))
-        bar = cube(f"{name}-v{i}", (0.025, 0.03, h * 0.86), (x, loc[1] + 0.02, loc[2]))
-        _finish(bar, mat, 0.0)
-    for j in range(rows):
-        if broken and j == 2:
-            continue
-        z = loc[2] - h * 0.38 + j * (h * 0.76 / max(1, rows - 1))
-        bar = cube(f"{name}-h{j}", (w * 0.86, 0.03, 0.025), (loc[0], loc[1] + 0.02, z))
-        _finish(bar, mat, 0.0)
+def eave_course(prefix: str, width: float, depth: float, z: float, tile, wood) -> None:
+    """筒瓦 / 板瓦 drip ends and 飞椽 tips so tile rows read from below."""
+    count = max(8, int(width / 0.52))
+    for i in range(count):
+        x = -width * 0.46 + i * (width * 0.92 / max(1, count - 1))
+        for sy, y in ((1, depth * 0.48), (-1, -depth * 0.48)):
+            barrel = cylinder(f"{prefix}-tong-{sy}-{i}", 0.055, 0.22, (x, y, z), rot=(math.pi / 2, 0, 0), verts=8)
+            apply_transforms(barrel)
+            _finish(barrel, tile, 0.0)
+            _finish(cube(f"{prefix}-ban-{sy}-{i}", (0.16, 0.18, 0.035), (x + 0.09, y, z - 0.04)), tile, 0.0)
+            _finish(cube(f"{prefix}-fei-{sy}-{i}", (0.045, 0.28, 0.045), (x, y + sy * 0.08, z - 0.08)), wood, 0.0)
+    side = max(6, int(depth / 0.58))
+    for i in range(side):
+        y = -depth * 0.4 + i * (depth * 0.8 / max(1, side - 1))
+        for sx, x in ((1, width * 0.48), (-1, -width * 0.48)):
+            barrel = cylinder(f"{prefix}-side-{sx}-{i}", 0.05, 0.18, (x, y, z), rot=(0, math.pi / 2, 0), verts=7)
+            apply_transforms(barrel)
+            _finish(barrel, tile, 0.0)
 
 
-def framed_wall(name: str, length: float, height: float, loc, axis: str, stone, lacquer, wood, openings: int = 3) -> None:
+def lattice_panel(name: str, w: float, h: float, loc, mat, broken: bool = False, axis: str = "x") -> None:
+    x, y, z = loc
+    if axis == "x":
+        _finish(cube(f"{name}-frame", (w, 0.07, h), (x, y, z)), mat, 0.004)
+        _finish(cube(f"{name}-open", (w * 0.82, 0.02, h * 0.78), (x, y + 0.02, z)), mat, 0.0)
+        cols, rows = 4, 5
+        for i in range(cols):
+            px = x - w * 0.34 + i * (w * 0.68 / max(1, cols - 1))
+            _finish(cube(f"{name}-v{i}", (0.028, 0.03, h * 0.74), (px, y + 0.03, z)), mat, 0.0)
+        for j in range(rows):
+            if broken and j == 2:
+                continue
+            pz = z - h * 0.32 + j * (h * 0.64 / max(1, rows - 1))
+            _finish(cube(f"{name}-h{j}", (w * 0.74, 0.03, 0.028), (x, y + 0.03, pz)), mat, 0.0)
+    else:
+        _finish(cube(f"{name}-frame", (0.07, w, h), (x, y, z)), mat, 0.004)
+        cols, rows = 4, 5
+        for i in range(cols):
+            py = y - w * 0.34 + i * (w * 0.68 / max(1, cols - 1))
+            _finish(cube(f"{name}-v{i}", (0.03, 0.028, h * 0.74), (x + 0.03, py, z)), mat, 0.0)
+        for j in range(rows):
+            if broken and j == 2:
+                continue
+            pz = z - h * 0.32 + j * (h * 0.64 / max(1, rows - 1))
+            _finish(cube(f"{name}-h{j}", (0.03, w * 0.74, 0.028), (x + 0.03, y, pz)), mat, 0.0)
+
+
+def fallen_lattice(name: str, loc, mat, yaw: float = 0.4) -> None:
+    x, y, z = loc
+    _finish(cube(f"{name}-fallen", (1.15, 0.06, 1.7), (x, y, z), (1.25, 0.1, yaw)), mat, 0.003)
+    _finish(cube(f"{name}-shard", (0.42, 0.05, 0.7), (x + 0.55, y + 0.2, z - 0.02), (1.4, 0.2, yaw + 0.5)), mat, 0.0)
+
+
+def framed_wall(name: str, length: float, height: float, loc, axis: str, stone, lacquer, wood, openings: int = 3, doorway: float = 0.0) -> None:
     """Stone plinth + timber frame + lattice bays, so a wall never reads as a blank slab."""
     x, y, z = loc
     if axis == "x":
+        if doorway > 0.2:
+            side = (length - doorway) * 0.5
+            _finish(cube(f"{name}-body-l", (side, 0.16, height - 0.08), (x - (doorway + side) * 0.5, y - 0.04, z)), lacquer, 0.008)
+            _finish(cube(f"{name}-body-r", (side, 0.16, height - 0.08), (x + (doorway + side) * 0.5, y - 0.04, z)), lacquer, 0.008)
+            _finish(cube(f"{name}-lintel", (doorway + 0.2, 0.18, 0.42), (x, y - 0.04, z + height * 0.5 - 0.28)), lacquer, 0.006)
+        else:
+            _finish(cube(f"{name}-body", (length, 0.16, height - 0.08), (x, y - 0.04, z)), lacquer, 0.008)
         _finish(cube(f"{name}-plinth", (length, 0.28, 0.85), (x, y, z - height * 0.5 + 0.42)), stone, 0.01)
         _finish(cube(f"{name}-head", (length, 0.22, 0.28), (x, y, z + height * 0.5 - 0.2)), lacquer, 0.006)
         span = length / openings
@@ -177,6 +240,7 @@ def framed_wall(name: str, length: float, height: float, loc, axis: str, stone, 
             lattice_panel(f"{name}-bay-{i}", span * 0.72, height * 0.48, (px, y + 0.04, z + 0.15), wood, broken=(i % 2 == 1))
             _finish(cube(f"{name}-sill-{i}", (span * 0.78, 0.16, 0.7), (px, y, z - height * 0.18)), lacquer, 0.004)
     else:
+        _finish(cube(f"{name}-body", (0.16, length, height - 0.08), (x - 0.04, y, z)), lacquer, 0.008)
         _finish(cube(f"{name}-plinth", (0.28, length, 0.85), (x, y, z - height * 0.5 + 0.42)), stone, 0.01)
         _finish(cube(f"{name}-head", (0.22, length, 0.28), (x, y, z + height * 0.5 - 0.2)), lacquer, 0.006)
         span = length / openings
@@ -192,12 +256,14 @@ def framed_wall(name: str, length: float, height: float, loc, axis: str, stone, 
 
 
 def rafters(prefix: str, width: float, depth: float, z: float, mat) -> None:
-    count = 9
+    count = 13
     for i in range(count):
-        x = -width * 0.42 + i * (width * 0.84 / (count - 1))
-        _finish(cube(f"{prefix}-chuan-{i}", (0.07, depth * 0.92, 0.08), (x, 0, z)), mat, 0.0)
-    for j, y in enumerate((-depth * 0.28, 0.0, depth * 0.28)):
-        _finish(cube(f"{prefix}-lin-{j}", (width * 0.9, 0.1, 0.1), (0, y, z + 0.08)), mat, 0.0)
+        x = -width * 0.44 + i * (width * 0.88 / (count - 1))
+        _finish(cube(f"{prefix}-chuan-{i}", (0.07, depth * 0.96, 0.09), (x, 0, z)), mat, 0.0)
+        _finish(cube(f"{prefix}-yan-{i}", (0.055, 0.34, 0.055), (x, depth * 0.52, z - 0.03), (0.18, 0, 0)), mat, 0.0)
+        _finish(cube(f"{prefix}-yanb-{i}", (0.055, 0.34, 0.055), (x, -depth * 0.52, z - 0.03), (-0.18, 0, 0)), mat, 0.0)
+    for j, y in enumerate((-depth * 0.32, 0.0, depth * 0.32)):
+        _finish(cube(f"{prefix}-lin-{j}", (width * 0.92, 0.12, 0.12), (0, y, z + 0.09)), mat, 0.0)
 
 
 def build_hall(kind: str = "xieshan") -> None:
@@ -219,6 +285,7 @@ def build_hall(kind: str = "xieshan") -> None:
     framed_wall("back", w * 0.92, h, (0, -d * 0.46, wall_z), "x", stone, lacquer, wood, 4)
     framed_wall("side-l", d * 0.86, h, (-w * 0.46, 0, wall_z), "y", stone, lacquer, wood, 3)
     framed_wall("side-r", d * 0.86, h, (w * 0.46, 0, wall_z), "y", stone, lacquer, wood, 3)
+    framed_wall("front", w * 0.92, h, (0, d * 0.46, wall_z), "x", stone, lacquer, wood, 4)
     xs = [-w * 0.40, -w * 0.20, 0.0, w * 0.20, w * 0.40]
     for i, x in enumerate(xs):
         for sy, y in enumerate((-d * 0.38, d * 0.40)):
@@ -237,27 +304,41 @@ def build_hall(kind: str = "xieshan") -> None:
         que = cube(f"queti-{i}", (0.55, 0.08, 0.2), (mx, d * 0.42, 0.72 + h - 0.32))
         _finish(que, wood, 0.004)
         _finish(cube(f"queti-b-{i}", (0.55, 0.08, 0.2), (mx, -d * 0.40, 0.72 + h - 0.32)), wood, 0.004)
-    lattice_panel("door-l", 1.2, 2.35, (-0.72, d * 0.46, 1.95), wood, broken=False)
-    lattice_panel("door-r", 1.2, 2.35, (0.72, d * 0.46, 1.95), wood, broken=True)
-    lattice_panel("win-l", 1.35, 1.25, (-2.7, d * 0.46, 2.35), wood, broken=True)
-    lattice_panel("win-r", 1.35, 1.25, (2.7, d * 0.46, 2.35), wood, broken=False)
+    lattice_panel("door-l", 1.15, 2.15, (-0.7, d * 0.50, 2.05), wood, broken=False)
+    lattice_panel("door-r", 1.15, 2.15, (0.7, d * 0.50, 2.05), wood, broken=True)
+    lattice_panel("win-l", 1.25, 1.15, (-2.65, d * 0.50, 2.55), wood, broken=True)
+    lattice_panel("win-r", 1.25, 1.15, (2.65, d * 0.50, 2.55), wood, broken=False)
+    fallen_lattice("fall-a", (-1.8, d * 0.18, 0.82), wood, 0.5)
+    fallen_lattice("fall-b", (2.4, -0.4, 0.8), wood, -0.7)
+    efang_top = 0.72 + h + 0.12
     for i, x in enumerate(xs):
-        dougong(f"dg-f-{i}", (x, d * 0.50, 0.72 + h + 0.08), 1.15, wood)
-        dougong(f"dg-b-{i}", (x, -d * 0.48, 0.72 + h + 0.08), 1.15, wood)
+        dougong(f"dg-f-{i}", (x, d * 0.50, efang_top), 1.15, wood)
+        dougong(f"dg-b-{i}", (x, -d * 0.48, efang_top), 1.15, wood)
     for sx in (-1, 1):
-        dougong(f"dg-c-{sx}", (sx * w * 0.46, d * 0.40, 0.72 + h + 0.08), 1.05, wood)
-    roof_z = 0.72 + h + 0.55
-    rafters("hall", w, d, roof_z - 0.08, wood)
-    curved_roof("roof", w + 3.0, d + 2.8, 1.95, 0.78, tile, (0, 0, roof_z), hip=(kind != "xieshan"))
+        dougong(f"dg-c-{sx}", (sx * w * 0.46, d * 0.40, efang_top), 1.05, wood)
+    dougong_top = efang_top + 0.34
+    roof_z = dougong_top - 0.42
+    _finish(cube("bearing-f", (w * 0.96, 0.28, 0.22), (0, d * 0.48, dougong_top + 0.02)), wood, 0.004)
+    _finish(cube("bearing-b", (w * 0.96, 0.28, 0.22), (0, -d * 0.46, dougong_top + 0.02)), wood, 0.004)
+    _finish(cube("liaoyan-f", (w * 0.98, 0.22, 0.18), (0, d * 0.52, dougong_top - 0.02)), wood, 0.004)
+    _finish(cube("liaoyan-b", (w * 0.98, 0.22, 0.18), (0, -d * 0.50, dougong_top - 0.02)), wood, 0.004)
+    rafters("hall", w + 1.6, d + 1.4, roof_z - 0.08, wood)
+    for i, x in enumerate(xs):
+        _finish(cube(f"brace-f-{i}", (0.1, 0.1, 0.42), (x, d * 0.52, dougong_top + 0.08)), wood, 0.0)
+        _finish(cube(f"brace-b-{i}", (0.1, 0.1, 0.42), (x, -d * 0.50, dougong_top + 0.08)), wood, 0.0)
+    _finish(cube("fascia-f", (w + 2.4, 0.16, 0.22), (0, d * 0.62, roof_z + 0.16)), wood, 0.004)
+    curved_roof("roof", w + 3.0, d + 2.8, 1.85, 0.28, tile, (0, 0, roof_z), hip=(kind != "xieshan"), thickness=0.36)
+    eave_course("hall", w + 2.6, d + 2.4, roof_z + 0.12, tile, wood)
     if kind == "xieshan":
         for sx in (-1, 1):
-            gable = cube(f"gable-{sx}", (0.12, d * 0.38, 1.25), (sx * w * 0.46, 0, roof_z + 0.78))
+            gable = cube(f"gable-{sx}", (0.16, d * 0.42, 1.45), (sx * w * 0.46, 0, roof_z + 0.85))
             _finish(gable, lacquer, 0.006)
-            curved_roof(f"xie-{sx}", 2.1, d * 0.72, 0.55, 0.28, tile, (sx * (w * 0.42), 0, roof_z + 0.12), hip=True)
-            dougong(f"dg-xie-{sx}", (sx * w * 0.42, 0, roof_z + 0.05), 0.9, wood)
-    roof_ornaments("hall", w, roof_z + 1.95, tile, bronze)
+            _finish(cube(f"gable-base-{sx}", (0.2, d * 0.5, 0.7), (sx * w * 0.46, 0, roof_z + 0.28)), stone, 0.006)
+            curved_roof(f"xie-{sx}", 2.2, d * 0.74, 0.5, 0.24, tile, (sx * (w * 0.42), 0, roof_z + 0.18), hip=True, thickness=0.2)
+            dougong(f"dg-xie-{sx}", (sx * w * 0.42, 0, roof_z + 0.02), 0.9, wood)
+    roof_ornaments("hall", w, d, roof_z + 1.85, tile, bronze)
     for i, (x, y) in enumerate(((-1.6, 1.1), (2.2, -0.7), (0.3, 1.8))):
-        hole = cube(f"missing-{i}", (0.55, 0.4, 0.04), (x, y, roof_z + 1.05))
+        hole = cube(f"missing-{i}", (0.55, 0.4, 0.08), (x, y, roof_z + 1.15))
         _finish(hole, stone, 0.0)
 
 
@@ -285,10 +366,17 @@ def build_paifang() -> None:
     for i, x in enumerate((-2.95, 0.0, 2.95)):
         dougong(f"dg-{i}", (x, 0, 5.85), 1.15, stone)
         dougong(f"dg-b-{i}", (x, -0.15, 5.85), 0.9, stone)
-    curved_roof("roof-c", 4.6, 2.6, 0.95, 0.42, tile, (0, 0, 6.25), hip=True)
-    curved_roof("roof-l", 3.2, 2.1, 0.7, 0.34, tile, (-3.15, 0, 5.95), hip=True)
-    curved_roof("roof-r", 3.2, 2.1, 0.7, 0.34, tile, (3.15, 0, 5.95), hip=True)
-    roof_ornaments("pf", 4.0, 7.2, tile, bronze)
+    rafters("pf-c", 4.2, 2.2, 6.02, stone)
+    rafters("pf-l", 2.8, 1.8, 5.72, stone)
+    rafters("pf-r", 2.8, 1.8, 5.72, stone)
+    _finish(cube("pf-fascia-c", (4.7, 2.7, 0.16), (0, 0, 6.08)), stone, 0.004)
+    curved_roof("roof-c", 4.6, 2.6, 0.95, 0.42, tile, (0, 0, 5.92), hip=True, thickness=0.34)
+    curved_roof("roof-l", 3.2, 2.1, 0.7, 0.34, tile, (-3.15, 0, 5.62), hip=True, thickness=0.28)
+    curved_roof("roof-r", 3.2, 2.1, 0.7, 0.34, tile, (3.15, 0, 5.62), hip=True, thickness=0.28)
+    eave_course("pf-c", 4.4, 2.4, 6.05, tile, stone)
+    eave_course("pf-l", 3.0, 1.9, 5.74, tile, stone)
+    eave_course("pf-r", 3.0, 1.9, 5.74, tile, stone)
+    roof_ornaments("pf", 4.0, 2.4, 6.86, tile, bronze)
     for i, (x, z) in enumerate(((-4.4, 1.6), (4.4, 2.0), (-1.5, 1.1), (1.5, 2.4))):
         nub = uv_sphere(f"coral-{i}", 0.2, (x + 0.22, 0.3, z), 8, 6)
         _finish(nub, m["jade"], 0.0)
@@ -309,10 +397,12 @@ def build_palace_hall() -> None:
     framed_wall("p-side-l", d * 0.9, h, (-w * 0.46, 0, wall_z), "y", stone, lacquer, wood, 4)
     framed_wall("p-side-r", d * 0.9, h, (w * 0.46, 0, wall_z), "y", stone, lacquer, wood, 4)
     # open front colonnade, lattice only in the side bays
-    lattice_panel("pdoor-l", 1.25, 2.55, (-0.78, d * 0.48, 2.0), wood, False)
-    lattice_panel("pdoor-r", 1.25, 2.55, (0.78, d * 0.48, 2.0), wood, True)
-    lattice_panel("pwin-l", 1.5, 1.3, (-3.3, d * 0.48, 2.4), wood, True)
-    lattice_panel("pwin-r", 1.5, 1.3, (3.3, d * 0.48, 2.4), wood, False)
+    framed_wall("p-front", w * 0.92, h, (0, d * 0.46, wall_z), "x", stone, lacquer, wood, 5, doorway=2.6)
+    lattice_panel("pdoor-l", 1.2, 2.35, (-0.78, d * 0.50, 2.05), wood, False)
+    lattice_panel("pdoor-r", 1.2, 2.35, (0.78, d * 0.50, 2.05), wood, True)
+    lattice_panel("pwin-l", 1.4, 1.2, (-3.3, d * 0.50, 2.5), wood, True)
+    lattice_panel("pwin-r", 1.4, 1.2, (3.3, d * 0.50, 2.5), wood, False)
+    fallen_lattice("pfall", (2.6, 1.4, 0.78), wood, 0.35)
     # floor tiles
     for ix in range(-4, 5):
         for iy in range(-3, 4):
@@ -326,9 +416,13 @@ def build_palace_hall() -> None:
             _finish(cylinder(f"ibase-{ix}-{iy}", 0.30, 0.14, (x, y, 0.78), verts=12), stone, 0.004)
             dougong(f"idg-{ix}-{iy}", (x, y, 0.65 + h - 0.15), 0.8, wood)
     # throne / altar
-    _finish(cube("altar", (2.4, 1.2, 0.45), (0, -3.2, 1.0)), stone, 0.01)
-    _finish(cube("throne", (1.3, 0.7, 0.7), (0, -3.3, 1.55)), lacquer, 0.01)
-    _finish(cube("screen", (2.8, 0.12, 2.2), (0, -4.2, 2.0)), wood, 0.008)
+    _finish(cube("altar", (2.6, 1.3, 0.5), (0, -3.2, 1.02)), stone, 0.01)
+    _finish(cube("throne-seat", (1.35, 0.78, 0.18), (0, -3.25, 1.42)), lacquer, 0.008)
+    _finish(cube("throne-back", (1.35, 0.12, 1.15), (0, -3.58, 2.05)), lacquer, 0.008)
+    _finish(cube("throne-arm-l", (0.12, 0.7, 0.42), (-0.62, -3.25, 1.7)), lacquer, 0.004)
+    _finish(cube("throne-arm-r", (0.12, 0.7, 0.42), (0.62, -3.25, 1.7)), lacquer, 0.004)
+    _finish(cube("screen", (3.0, 0.12, 2.4), (0, -4.2, 2.15)), wood, 0.008)
+    _finish(cube("screen-frame", (3.2, 0.08, 2.55), (0, -4.26, 2.15)), lacquer, 0.004)
     # murals
     _finish(cube("mural-l", (0.05, 2.6, 1.9), (-w * 0.44, -0.2, 2.45)), m["mural"], 0.0)
     _finish(cube("mural-r", (0.05, 2.6, 1.9), (w * 0.44, -0.2, 2.45)), m["mural"], 0.0)
@@ -338,10 +432,17 @@ def build_palace_hall() -> None:
         body = cylinder(f"plantern-{i}", 0.16, 0.28, (x, y, 3.5), verts=10)
         _finish(body, m["lantern"], 0.0)
         _finish(cylinder(f"pcord-{i}", 0.015, 0.7, (x, y, 4.0), verts=6), m["rope"], 0.0)
-    roof_z = 0.65 + h + 0.55
-    rafters("palace", w, d, roof_z - 0.1, wood)
-    curved_roof("proof", w + 3.2, d + 3.0, 2.05, 0.82, tile, (0, 0, roof_z), hip=True)
-    roof_ornaments("palace", w, roof_z + 2.05, tile, bronze)
+    efang_top = 0.65 + h + 0.08
+    for ix, x in enumerate((-4.2, -1.4, 1.4, 4.2)):
+        dougong(f"pdg-f-{ix}", (x, d * 0.48, efang_top), 1.05, wood)
+        dougong(f"pdg-b-{ix}", (x, -d * 0.46, efang_top), 1.05, wood)
+    dougong_top = efang_top + 0.32
+    roof_z = dougong_top - 0.18
+    _finish(cube("p-liaoyan", (w * 0.98, 0.22, 0.18), (0, d * 0.50, dougong_top - 0.02)), wood, 0.004)
+    rafters("palace", w + 1.8, d + 1.6, roof_z - 0.08, wood)
+    curved_roof("proof", w + 3.2, d + 3.0, 1.95, 0.30, tile, (0, 0, roof_z), hip=True, thickness=0.38)
+    eave_course("palace", w + 2.8, d + 2.6, roof_z + 0.12, tile, wood)
+    roof_ornaments("palace", w, d, roof_z + 1.95, tile, bronze)
     for i, (x, y) in enumerate(((-1.6, 0.8), (1.8, -1.1), (0.2, 2.2))):
         _finish(cube(f"hole-{i}", (0.85, 0.7, 0.05), (x, y, roof_z + 1.15)), stone, 0.0)
 
@@ -383,7 +484,9 @@ def build_pagoda() -> None:
         for k in range(8):
             ang = k * math.pi / 4
             dougong(f"dg-{level}-{k}", (math.cos(ang) * (radius + 0.05), math.sin(ang) * (radius + 0.05), z + height - 0.08), 0.72, lacquer)
-        curved_roof(f"roof-{level}", radius * 2.7, radius * 2.7, 0.72, 0.38, tile, (0, 0, z + height + 0.05), hip=True)
+        curved_roof(f"roof-{level}", radius * 2.7, radius * 2.7, 0.72, 0.38, tile, (0, 0, z + height + 0.02), hip=True, thickness=0.22)
+        if level % 2 == 0:
+            eave_course(f"pagoda-{level}", radius * 2.5, radius * 2.5, z + height + 0.16, tile, lacquer)
         z += height + 0.55
     _finish(cone("finial", 0.18, 1.1, (0, 0, z + 0.4), verts=8), m["brass"], 0.0)
 
@@ -397,9 +500,9 @@ def build_bell_tower() -> None:
             _finish(cylinder(f"col-{sx}-{sy}", 0.2, 5.4, (sx * 2.2, sy * 2.2, 3.0), verts=10), lacquer, 0.01)
             dougong(f"dg-{sx}-{sy}", (sx * 2.2, sy * 2.2, 5.55), 0.8, lacquer)
     _finish(cube("beam", (5.2, 5.2, 0.22), (0, 0, 5.7)), lacquer, 0.01)
-    curved_roof("roof", 7.2, 7.2, 1.15, 0.48, tile, (0, 0, 5.95), hip=True)
-    _finish(cylinder("bell", 0.85, 1.35, (0, 0, 4.35), verts=18, radius2=0.62), bronze, 0.01)
-    _finish(torus("lip", 0.86, 0.08, (0, 0, 3.7), rot=(math.pi / 2, 0, 0), major_seg=20, minor_seg=8), bronze, 0.0)
+    curved_roof("roof", 7.2, 7.2, 1.15, 0.48, tile, (0, 0, 5.82), hip=True, thickness=0.26)
+    eave_course("bt", 6.8, 6.8, 5.95, tile, lacquer)
+    roof_ornaments("bt", 5.4, 5.4, 6.95, tile, bronze)
 
 
 def build_stone_lion() -> None:
@@ -423,15 +526,128 @@ def build_stele() -> None:
     _finish(cube("cap", (0.32, 1.28, 0.22), (0, 0, 2.95)), stone, 0.01)
 
 
+def _mesh_obj(name: str, verts, faces) -> bpy.types.Object:
+    mesh = bpy.data.meshes.new(name + "Mesh")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
 def build_bronze_bell() -> None:
+    """曾侯乙式合瓦钟：透镜截面、三十六枚、篆带与鼓部、甬钮。"""
     m = mats()
-    bronze, wood = m["bronze"], m["wood"]
-    _finish(cylinder("bell", 0.62, 1.05, (0, 0, 0.62), verts=22, radius2=0.34), bronze, 0.008)
-    _finish(torus("lip", 0.64, 0.07, (0, 0, 0.12), rot=(math.pi / 2, 0, 0), major_seg=22, minor_seg=8), bronze, 0.0)
-    _finish(cylinder("shoulder", 0.36, 0.16, (0, 0, 1.18), verts=16), bronze, 0.0)
-    _finish(torus("niu", 0.12, 0.035, (0, 0, 1.38), rot=(0, math.pi / 2, 0), major_seg=12, minor_seg=8), bronze, 0.0)
-    _finish(cube("yong", (0.08, 0.08, 0.22), (0, 0, 1.28)), bronze, 0.0)
-    _finish(cube("beam", (0.12, 0.9, 0.1), (0, 0, 1.62)), wood, 0.004)
+    bronze = m["bronze"]
+    segs_u = 28
+    segs_v = 16
+    verts = []
+    faces = []
+    height = 1.18
+    for iv in range(segs_v + 1):
+        t = iv / segs_v
+        z = 0.08 + height * t
+        # mouth wider, shoulder narrower; lens (合瓦) cross-section
+        flare = 0.58 - 0.22 * t + 0.06 * math.sin(t * math.pi)
+        thin = 0.30 - 0.10 * t
+        for iu in range(segs_u):
+            ang = iu / segs_u * math.tau
+            # almond: |cos| boosted so the two faces stay broad and the sides pinch
+            cx = math.cos(ang)
+            sy = math.sin(ang)
+            pinch = 0.72 + 0.28 * abs(cx)
+            x = flare * cx * pinch
+            y = thin * sy
+            # 鼓部 slight swell near the mouth
+            if t < 0.22:
+                x *= 1.0 + 0.06 * (0.22 - t)
+                y *= 1.0 + 0.04 * (0.22 - t)
+            verts.append((x, y, z))
+    for iv in range(segs_v):
+        for iu in range(segs_u):
+            a = iv * segs_u + iu
+            b = iv * segs_u + (iu + 1) % segs_u
+            c = (iv + 1) * segs_u + iu
+            d = (iv + 1) * segs_u + (iu + 1) % segs_u
+            faces.append((a, c, d, b))
+    # close the crown
+    crown = len(verts)
+    verts.append((0, 0, 0.08 + height))
+    top = segs_v * segs_u
+    for iu in range(segs_u):
+        faces.append((top + iu, crown, top + (iu + 1) % segs_u))
+    bell = _mesh_obj("bell-body", verts, faces)
+    _finish(bell, bronze, 0.0)
+    # inner shell so the mouth reads as a cast cavity
+    inner_verts = []
+    inner_faces = []
+    for iv in range(segs_v):
+        t = iv / segs_v
+        z = 0.1 + (height - 0.08) * t
+        flare = 0.50 - 0.20 * t
+        thin = 0.24 - 0.08 * t
+        for iu in range(segs_u):
+            ang = iu / segs_u * math.tau
+            cx = math.cos(ang)
+            pinch = 0.72 + 0.28 * abs(cx)
+            inner_verts.append((flare * cx * pinch, thin * math.sin(ang), z))
+    for iv in range(segs_v - 1):
+        for iu in range(segs_u):
+            a = iv * segs_u + iu
+            b = iv * segs_u + (iu + 1) % segs_u
+            c = (iv + 1) * segs_u + iu
+            d = (iv + 1) * segs_u + (iu + 1) % segs_u
+            inner_faces.append((a, b, d, c))
+    inner = _mesh_obj("bell-inner", inner_verts, inner_faces)
+    _finish(inner, bronze, 0.0)
+    # 36枚: 4 bands × 9, split across the two broad faces
+    idx = 0
+    for band, z in enumerate((0.38, 0.58, 0.78, 0.98)):
+        t = (z - 0.08) / height
+        flare = 0.58 - 0.22 * t
+        thin = 0.30 - 0.10 * t
+        for k in range(9):
+            side = -1 if k < 4 else 1
+            u = (k % 5) / 4.0
+            x = (u - 0.5) * flare * 1.15
+            y = side * thin * 0.92
+            stud = uv_sphere(f"mei-{idx}", 0.038, (x, y, z), 8, 6)
+            _finish(stud, bronze, 0.0)
+            idx += 1
+    for z, rad in ((0.48, 0.5), (0.68, 0.46), (0.88, 0.42)):
+        band = torus(f"zhuan-{z}", rad, 0.018, (0, 0, z), rot=(math.pi / 2, 0, 0), major_seg=20, minor_seg=6)
+        band.scale = (1.0, 0.58, 1.0)
+        apply_transforms(band)
+        _finish(band, bronze, 0.0)
+    _finish(cube("gu", (0.42, 0.08, 0.16), (0, 0.22, 0.28)), bronze, 0.0)
+    yong = cylinder("yong", 0.07, 0.42, (0, 0, 1.42), verts=10)
+    _finish(yong, bronze, 0.0)
+    niu = torus("niu", 0.09, 0.022, (0, 0, 1.66), rot=(0, math.pi / 2, 0), major_seg=12, minor_seg=6)
+    _finish(niu, bronze, 0.0)
+    _finish(cube("xuan", (0.16, 0.05, 0.05), (0, 0, 1.28)), bronze, 0.0)
+
+
+def build_bell_rack() -> None:
+    m = mats()
+    lacquer, bronze, wood = m["lacquer"], m["bronze"], m["wood"]
+    for sx in (-1, 1):
+        _finish(cube(f"post-{sx}", (0.18, 0.18, 3.4), (sx * 3.3, 0, 1.7)), lacquer, 0.008)
+        _finish(cube(f"base-{sx}", (0.55, 0.7, 0.16), (sx * 3.3, 0, 0.08)), lacquer, 0.006)
+        figure = uv_sphere(f"figure-{sx}", 0.16, (sx * 3.3, 0.16, 1.15), 10, 8)
+        figure.scale = (0.7, 0.55, 1.4)
+        apply_transforms(figure)
+        _finish(figure, bronze, 0.0)
+        _finish(cube(f"figure-arm-{sx}", (0.08, 0.28, 0.08), (sx * 3.15, 0.28, 1.35)), bronze, 0.0)
+    _finish(cube("beam-hi", (6.9, 0.16, 0.16), (0, 0, 3.15)), lacquer, 0.006)
+    _finish(cube("beam-lo", (6.9, 0.14, 0.14), (0, 0, 2.15)), lacquer, 0.006)
+    _finish(cube("lintel", (7.1, 0.2, 0.1), (0, 0, 3.32)), wood, 0.004)
+
+
+def build_mallet() -> None:
+    m = mats()
+    _finish(cylinder("shaft", 0.025, 0.7, (0, 0, 0.2), verts=8), m["wood"], 0.0)
+    head = uv_sphere("head", 0.09, (0, 0, 0.58), 10, 8)
+    _finish(head, m["leather"], 0.0)
 
 
 def _join_scene(name: str) -> bpy.types.Object:
@@ -460,18 +676,56 @@ def _bisect_keep(obj: bpy.types.Object, plane_co, plane_no, clear_inner: bool) -
     obj.data.update()
 
 
+def _lathe(name: str, profile: Sequence[tuple[float, float]], segs: int, mat) -> bpy.types.Object:
+    verts = []
+    faces = []
+    for radius, z in profile:
+        for i in range(segs):
+            ang = i / segs * math.tau
+            verts.append((math.cos(ang) * radius, math.sin(ang) * radius, z))
+    rings = len(profile)
+    for r in range(rings - 1):
+        for i in range(segs):
+            a = r * segs + i
+            b = r * segs + (i + 1) % segs
+            c = (r + 1) * segs + i
+            d = (r + 1) * segs + (i + 1) % segs
+            faces.append((a, b, d, c))
+    obj = _mesh_obj(name, verts, faces)
+    return _finish(obj, mat, 0.0)
+
+
 def build_ding() -> None:
     m = mats()
     bronze = m["bronze"]
-    bowl = uv_sphere("bowl", 0.55, (0, 0, 0.7), 20, 14)
-    bowl.scale = (1.0, 1.0, 0.72)
-    _finish(bowl, bronze, 0.0)
-    _finish(torus("rim", 0.52, 0.05, (0, 0, 0.95), rot=(math.pi / 2, 0, 0), major_seg=18, minor_seg=8), bronze, 0.0)
+    _lathe(
+        "belly",
+        (
+            (0.16, 0.42),
+            (0.38, 0.48),
+            (0.52, 0.62),
+            (0.56, 0.78),
+            (0.50, 0.92),
+            (0.46, 1.00),
+        ),
+        28,
+        bronze,
+    )
+    rim = torus("rim", 0.47, 0.035, (0, 0, 1.02), rot=(math.pi / 2, 0, 0), major_seg=24, minor_seg=8)
+    apply_transforms(rim)
+    _finish(rim, bronze, 0.0)
     for i in range(3):
         ang = i * math.tau / 3
-        _finish(cylinder(f"leg-{i}", 0.07, 0.55, (math.cos(ang) * 0.32, math.sin(ang) * 0.32, 0.28), verts=8), bronze, 0.0)
-    for i, x in enumerate((-0.42, 0.42)):
-        _finish(torus(f"handle-{i}", 0.16, 0.035, (x, 0, 1.05), rot=(0, math.pi / 2, 0), major_seg=12, minor_seg=8), bronze, 0.0)
+        x, y = math.cos(ang) * 0.30, math.sin(ang) * 0.30
+        _lathe_leg = cylinder(f"leg-{i}", 0.055, 0.48, (x, y, 0.26), verts=10, radius2=0.08)
+        _finish(_lathe_leg, bronze, 0.0)
+        hoof = uv_sphere(f"hoof-{i}", 0.07, (x * 1.08, y * 1.08, 0.05), 8, 6)
+        _finish(hoof, bronze, 0.0)
+    for i, x in enumerate((-0.50, 0.50)):
+        ear = torus(f"handle-{i}", 0.15, 0.028, (x, 0, 1.12), rot=(0, math.pi / 2, 0), major_seg=14, minor_seg=8)
+        apply_transforms(ear)
+        _finish(ear, bronze, 0.0)
+        _finish(cube(f"ear-post-{i}", (0.05, 0.05, 0.16), (x * 0.92, 0, 1.02)), bronze, 0.0)
 
 
 def build_fragment_from_vessel(kind: str, piece: int) -> None:
@@ -492,11 +746,11 @@ def build_fragment_from_vessel(kind: str, piece: int) -> None:
         else:
             _bisect_keep(obj, (0.0, 0.0, 0.0), (-1.0, 0.0, 0.0), False)
     elif piece == 0:
-        _bisect_keep(obj, (0.0, 0.0, 0.62), (0.0, 0.0, 1.0), True)
+        _bisect_keep(obj, (0.0, 0.0, 0.72), (0.0, 0.0, 1.0), False)
     elif piece == 1:
-        _bisect_keep(obj, (0.0, 0.0, 0.0), (1.0, 0.15, 0.0), False)
+        _bisect_keep(obj, (0.0, 0.0, 0.55), (0.15, 0.0, 1.0), False)
     else:
-        _bisect_keep(obj, (0.0, 0.0, 0.38), (0.0, 0.0, -1.0), True)
+        _bisect_keep(obj, (0.0, 0.0, 0.58), (0.0, 0.0, -1.0), False)
     if len(obj.data.polygons) < 8:
         # retry the opposite half before falling back to a curved vessel slice
         if kind == "bi":
@@ -520,21 +774,45 @@ def build_fragment_from_vessel(kind: str, piece: int) -> None:
 
 
 def build_celadon_vase() -> None:
+    """梅瓶轮廓：小口、短颈、丰肩、下收腹。"""
     m = mats()
     cel = m["celadon"]
-    body = uv_sphere("body", 0.32, (0, 0, 0.42), 18, 14)
-    body.scale = (0.85, 0.85, 1.25)
-    _finish(body, cel, 0.0)
-    _finish(cylinder("neck", 0.1, 0.28, (0, 0, 0.88), verts=12, radius2=0.14), cel, 0.0)
-    _finish(torus("lip", 0.14, 0.025, (0, 0, 1.02), rot=(math.pi / 2, 0, 0), major_seg=14, minor_seg=8), cel, 0.0)
-    _finish(cylinder("foot", 0.16, 0.08, (0, 0, 0.04), verts=12), cel, 0.0)
+    _lathe(
+        "meiping",
+        (
+            (0.13, 0.02),
+            (0.15, 0.08),
+            (0.20, 0.22),
+            (0.28, 0.42),
+            (0.30, 0.58),
+            (0.24, 0.74),
+            (0.12, 0.86),
+            (0.08, 0.94),
+            (0.10, 1.00),
+        ),
+        28,
+        cel,
+    )
+    lip = torus("lip", 0.10, 0.016, (0, 0, 1.01), rot=(math.pi / 2, 0, 0), major_seg=16, minor_seg=6)
+    apply_transforms(lip)
+    _finish(lip, cel, 0.0)
 
 
 def build_jade_bi() -> None:
     m = mats()
     jade = m["jade"]
-    _finish(cylinder("bi", 0.42, 0.06, (0, 0, 0), rot=(math.pi / 2, 0, 0), verts=32), jade, 0.0)
-    _finish(cylinder("hole", 0.12, 0.08, (0, 0, 0), rot=(math.pi / 2, 0, 0), verts=16), jade, 0.0)
+    disc = cylinder("bi", 0.42, 0.045, (0, 0, 0), rot=(math.pi / 2, 0, 0), verts=40)
+    apply_transforms(disc)
+    _finish(disc, jade, 0.0)
+    hole = cylinder("hole", 0.11, 0.06, (0, 0, 0), rot=(math.pi / 2, 0, 0), verts=20)
+    apply_transforms(hole)
+    _finish(hole, jade, 0.0)
+    for ring, rad in enumerate((0.18, 0.26, 0.34)):
+        count = 10 + ring * 4
+        for i in range(count):
+            ang = i / count * math.tau
+            grain = uv_sphere(f"gu-{ring}-{i}", 0.018, (math.cos(ang) * rad, 0.02, math.sin(ang) * rad), 6, 4)
+            _finish(grain, jade, 0.0)
 
 
 def build_lantern() -> None:
@@ -563,16 +841,40 @@ def build_diving_bell() -> None:
 
 def build_research_junk() -> None:
     m = mats()
-    lacquer, stone, rope, brass, tile = m["lacquer"], m["stone"], m["rope"], m["brass"], m["tile"]
-    _finish(cube("hull", (8.4, 2.8, 1.1), (0, 0, 0.4)), lacquer, 0.03)
-    _finish(cone("bow", 1.3, 2.2, (4.6, 0, 0.45), rot=(0, math.pi / 2, 0), verts=8), lacquer, 0.0)
-    _finish(cube("deck", (7.6, 2.5, 0.12), (0, 0, 0.98)), stone, 0.01)
-    _finish(cube("cabin", (3.2, 2.1, 1.6), (-0.6, 0, 1.85)), lacquer, 0.02)
-    curved_roof("cabin-roof", 3.8, 2.6, 0.55, 0.28, tile, (-0.6, 0, 2.7), hip=True)
-    _finish(cylinder("mast", 0.09, 4.6, (1.6, 0, 3.2), verts=8), lacquer, 0.0)
-    _finish(cube("rail-l", (7.4, 0.08, 0.35), (0, 1.2, 1.2)), rope, 0.0)
-    _finish(cube("rail-r", (7.4, 0.08, 0.35), (0, -1.2, 1.2)), rope, 0.0)
-    _finish(cylinder("winch", 0.28, 0.4, (2.8, 0, 1.25), rot=(math.pi / 2, 0, 0), verts=12), brass, 0.0)
+    lacquer, rope, brass, tile, wood = m["lacquer"], m["rope"], m["brass"], m["tile"], m["wood"]
+    _finish(cube("hull", (8.4, 2.8, 1.15), (0, 0, 0.42)), lacquer, 0.03)
+    for i, z in enumerate((0.02, 0.22, 0.42, 0.62, 0.82)):
+        _finish(cube(f"plank-l-{i}", (8.15, 0.07, 0.16), (0, 1.435, z)), wood, 0.003)
+        _finish(cube(f"plank-r-{i}", (8.15, 0.07, 0.16), (0, -1.435, z)), wood, 0.003)
+    _finish(cube("keel", (8.2, 0.18, 0.16), (0, 0, -0.18)), wood, 0.004)
+    _finish(cone("bow", 1.15, 2.4, (4.7, 0, 0.5), rot=(0, math.pi / 2, 0), verts=10), lacquer, 0.0)
+    _finish(cube("deck", (7.6, 2.5, 0.12), (0, 0, 1.02)), wood, 0.01)
+    for i in range(8):
+        _finish(cube(f"deckplank-{i}", (7.4, 0.26, 0.045), (0, -1.05 + i * 0.3, 1.1)), wood, 0.0)
+    _finish(cube("cabin", (3.2, 2.1, 1.55), (-0.6, 0, 1.88)), lacquer, 0.02)
+    _finish(cube("cabin-beam", (3.45, 2.28, 0.14), (-0.6, 0, 2.68)), wood, 0.004)
+    curved_roof("cabin-roof", 3.9, 2.7, 0.48, 0.22, tile, (-0.6, 0, 2.74), hip=True, thickness=0.24, tile_amp=0.012)
+    eave_course("junk", 3.6, 2.4, 2.52, tile, wood)
+    _finish(cube("junk-ridge", (2.2, 0.16, 0.18), (-0.6, 0, 3.22)), tile, 0.006)
+    for sx in (-1, 1):
+        _finish(cube(f"junk-chiwen-{sx}", (0.16, 0.12, 0.28), (-0.6 + sx * 1.05, 0, 3.38)), m["bronze"], 0.004)
+    _finish(cylinder("mast", 0.13, 5.2, (1.7, 0, 3.55), verts=12), wood, 0.0)
+    _finish(cube("yard", (0.1, 2.7, 0.1), (1.7, 0, 5.35)), wood, 0.0)
+    _finish(cube("sail", (0.07, 2.2, 2.15), (1.86, 0, 4.2)), rope, 0.0)
+    for i, z in enumerate((3.28, 3.78, 4.28, 4.78, 5.22)):
+        _finish(cube(f"batten-{i}", (0.09, 2.28, 0.07), (1.91, 0, z)), wood, 0.0)
+    for i, (x, y) in enumerate(((-2.4, 1.15), (0.4, 1.15), (2.6, -1.15), (-1.2, -1.15))):
+        _finish(cylinder(f"rope-{i}", 0.03, 1.7, (x, y, 1.95), rot=(0.4, 0, 0.2 * i), verts=6), rope, 0.0)
+    _finish(cylinder("stay", 0.018, 3.4, (0.4, 0, 3.3), rot=(0, 0.55, 0), verts=6), rope, 0.0)
+    _finish(cube("rail-l", (7.4, 0.08, 0.42), (0, 1.22, 1.28)), wood, 0.0)
+    _finish(cube("rail-r", (7.4, 0.08, 0.42), (0, -1.22, 1.28)), wood, 0.0)
+    for i in range(7):
+        _finish(cube(f"stanchion-l-{i}", (0.07, 0.07, 0.5), (-3.0 + i * 1.0, 1.22, 1.32)), wood, 0.0)
+        _finish(cube(f"stanchion-r-{i}", (0.07, 0.07, 0.5), (-3.0 + i * 1.0, -1.22, 1.32)), wood, 0.0)
+    _finish(cylinder("winch", 0.28, 0.4, (2.8, 0, 1.28), rot=(math.pi / 2, 0, 0), verts=12), brass, 0.0)
+    for i, x in enumerate((-2.2, 2.0)):
+        _finish(cylinder(f"jlamp-{i}", 0.14, 0.26, (x, 0.9, 1.72), verts=8), m["lantern"], 0.0)
+        _finish(cylinder(f"jcord-{i}", 0.014, 0.48, (x, 0.9, 2.08), verts=6), rope, 0.0)
 
 
 def build_bagua_ring() -> None:
@@ -586,13 +888,37 @@ def build_bagua_ring() -> None:
 
 
 def build_bronze_mirror() -> None:
+    """薄圆铜镜：抛光镜面、背面纽与同心纹、木雕镜架。"""
     m = mats()
-    bronze, stone = m["bronze"], m["stone"]
-    _finish(cylinder("disc", 0.72, 0.07, (0, 0, 0.15), rot=(math.pi / 2, 0, 0), verts=28), bronze, 0.0)
-    _finish(torus("rim", 0.72, 0.045, (0, 0, 0.15), major_seg=28, minor_seg=8), bronze, 0.0)
-    _finish(uv_sphere("boss", 0.08, (0, -0.05, 0.15), 10, 8), bronze, 0.0)
-    _finish(cylinder("stand", 0.07, 0.85, (0, 0, -0.4), verts=8), stone, 0.0)
-    _finish(cube("base", (0.62, 0.62, 0.12), (0, 0, -0.86)), stone, 0.01)
+    bronze, wood, face = m["bronze"], m["wood"], m["mirror"]
+    disc = cylinder("disc", 0.46, 0.028, (0, 0, 1.15), rot=(math.pi / 2, 0, 0), verts=36)
+    apply_transforms(disc)
+    _finish(disc, bronze, 0.0)
+    polish = cylinder("face", 0.42, 0.006, (0, -0.018, 1.15), rot=(math.pi / 2, 0, 0), verts=36)
+    apply_transforms(polish)
+    _finish(polish, face, 0.0)
+    rim = torus("rim", 0.46, 0.018, (0, 0, 1.15), rot=(math.pi / 2, 0, 0), major_seg=32, minor_seg=8)
+    apply_transforms(rim)
+    _finish(rim, bronze, 0.0)
+    niu = torus("niu", 0.055, 0.016, (0, 0.03, 1.15), rot=(math.pi / 2, 0, 0), major_seg=12, minor_seg=6)
+    apply_transforms(niu)
+    _finish(niu, bronze, 0.0)
+    _finish(uv_sphere("niu-cap", 0.028, (0, 0.04, 1.15), 8, 6), bronze, 0.0)
+    for i, rad in enumerate((0.12, 0.20, 0.28, 0.36)):
+        ring = torus(f"relief-{i}", rad, 0.008, (0, 0.02, 1.15), rot=(math.pi / 2, 0, 0), major_seg=24, minor_seg=6)
+        apply_transforms(ring)
+        _finish(ring, bronze, 0.0)
+    for i in range(8):
+        ang = i * math.tau / 8
+        _finish(cube(f"petal-{i}", (0.05, 0.012, 0.09), (math.cos(ang) * 0.24, 0.022, 1.15 + math.sin(ang) * 0.24), (0, 0, ang)), bronze, 0.0)
+    for sx in (-1, 1):
+        _finish(cube(f"upright-{sx}", (0.06, 0.08, 1.35), (sx * 0.52, 0.08, 0.78)), wood, 0.004)
+        pivot = cylinder(f"pivot-{sx}", 0.035, 0.08, (sx * 0.48, 0.02, 1.15), rot=(0, math.pi / 2, 0), verts=8)
+        apply_transforms(pivot)
+        _finish(pivot, m["brass"], 0.0)
+    _finish(cube("crossbar", (1.15, 0.08, 0.07), (0, 0.08, 0.18)), wood, 0.004)
+    _finish(cube("foot", (1.25, 0.42, 0.08), (0, 0.06, 0.04)), wood, 0.006)
+    _finish(cube("brace", (0.08, 0.28, 0.5), (0, 0.16, 0.32), (0.4, 0, 0)), wood, 0.003)
 
 
 def build_restoration_table() -> None:
@@ -627,6 +953,22 @@ def build_brush() -> None:
         _finish(strand, m["bristle"], 0.0)
 
 
+def build_diver_glove() -> None:
+    m = mats()
+    neo, leather, brass = m["neoprene"], m["leather"], m["brass"]
+    palm = cube("palm", (0.078, 0.10, 0.032), (0.0, 0.0, 0.0))
+    _finish(palm, neo, 0.004)
+    _finish(cube("back", (0.074, 0.09, 0.012), (0.0, 0.0, 0.02)), leather, 0.002)
+    for i, x in enumerate((-0.028, -0.01, 0.01, 0.028)):
+        _finish(cube(f"finger-{i}", (0.016, 0.055, 0.016), (x, 0.07, 0.0)), neo, 0.002)
+        _finish(cube(f"tip-{i}", (0.014, 0.02, 0.014), (x, 0.105, -0.002)), leather, 0.0)
+    _finish(cube("thumb", (0.018, 0.042, 0.018), (-0.048, 0.02, -0.004), (0, 0, 0.7)), neo, 0.002)
+    cuff = cylinder("cuff", 0.048, 0.04, (0.0, -0.07, 0.0), rot=(math.pi / 2, 0, 0), verts=12)
+    apply_transforms(cuff)
+    _finish(cuff, brass, 0.0)
+    _finish(cylinder("wrist", 0.042, 0.05, (0.0, -0.045, 0.0), rot=(math.pi / 2, 0, 0), verts=12), neo, 0.0)
+
+
 def build_compass() -> None:
     m = mats()
     brass, lacquer, stone = m["brass"], m["lacquer"], m["stone"]
@@ -652,7 +994,9 @@ def build_palace_gate() -> None:
     for sx in (-1, 1):
         _finish(cube(f"pier-{sx}", (1.4, 1.6, 4.6), (sx * 2.4, 0, 2.3)), stone, 0.02)
     _finish(cube("lintel", (6.4, 1.5, 0.7), (0, 0, 4.7)), stone, 0.02)
-    curved_roof("gate-roof", 7.4, 2.4, 0.85, 0.4, tile, (0, 0, 5.15), hip=True)
+    curved_roof("gate-roof", 7.4, 2.4, 0.85, 0.4, tile, (0, 0, 5.08), hip=True, thickness=0.24)
+    eave_course("gate", 7.0, 2.2, 5.2, tile, stone)
+    roof_ornaments("gate", 5.2, 2.2, 5.9, tile, m["bronze"])
     lattice_panel("gdoor-l", 1.4, 3.0, (-0.8, 0.7, 1.7), lacquer, False)
     lattice_panel("gdoor-r", 1.4, 3.0, (0.8, 0.7, 1.7), lacquer, True)
 
@@ -669,6 +1013,9 @@ JOBS = [
     ("city/stone_lion.glb", build_stone_lion),
     ("city/stele.glb", build_stele),
     ("city/bronze_bell.glb", build_bronze_bell),
+    ("city/bell_rack.glb", build_bell_rack),
+    ("city/mallet.glb", build_mallet),
+    ("city/diver_glove.glb", build_diver_glove),
     ("city/ding.glb", build_ding),
     ("city/lantern.glb", build_lantern),
     ("city/diving_bell.glb", build_diving_bell),

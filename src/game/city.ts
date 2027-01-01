@@ -10,12 +10,24 @@ export const CITY_CORE_IDS = [
   'brush_tool',
   'compass_tool',
   'rubbing_kit',
+  'diver_glove',
+  'fragment_ding',
+  'fragment_ding_b',
+  'fragment_ding_c',
+  'fragment_vase',
+  'fragment_vase_b',
+  'fragment_vase_c',
+  'fragment_bi',
+  'fragment_bi_b',
+  'ding',
+  'celadon_vase',
+  'jade_bi',
 ] as const
 
 export const CITY_GATE_IDS = ['paifang', 'city_wall', 'stone_lion', 'stele', 'bagua_ring', 'hall_xieshan'] as const
 export const CITY_MARKET_IDS = ['stone_bridge', 'hall_xieshan', 'stele', 'roof_tile', 'celadon_vase', 'fragment_vase', 'fragment_vase_b', 'fragment_vase_c'] as const
 export const CITY_PALACE_IDS = ['palace_gate', 'palace_hall', 'bronze_mirror', 'ding', 'fragment_ding', 'fragment_ding_b', 'fragment_ding_c', 'stele'] as const
-export const CITY_TOWER_IDS = ['pagoda', 'bell_tower', 'bronze_bell', 'stele'] as const
+export const CITY_TOWER_IDS = ['pagoda', 'bell_tower', 'bronze_bell', 'bell_rack', 'mallet', 'stele'] as const
 export const CITY_TOMB_IDS = ['jade_bi', 'fragment_bi', 'fragment_bi_b', 'stele', 'lantern'] as const
 
 export type CityAssetId =
@@ -80,6 +92,8 @@ function mergeByMaterial(root: THREE.Object3D): void {
     merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
     merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
     merged.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    merged.computeBoundingSphere()
+    merged.computeBoundingBox()
     const material = meshes[0].material
     root.add(new THREE.Mesh(merged, material))
   }
@@ -97,9 +111,25 @@ function enhance(root: THREE.Object3D): void {
       const std = mat as THREE.MeshStandardMaterial
       if (!std?.isMeshStandardMaterial) continue
       std.envMapIntensity = 0.55
+      std.side = THREE.DoubleSide
       if (/lantern|paper/i.test(`${std.name} ${mesh.name}`)) {
         std.emissive = std.emissive ?? new THREE.Color(0xffb060)
         std.emissiveIntensity = Math.max(std.emissiveIntensity, 0.85)
+      }
+      if (/mirrorface|citymirror/i.test(`${std.name} ${mesh.name}`)) {
+        std.metalness = 1
+        std.roughness = 0.05
+        std.envMapIntensity = 1.8
+        std.color = new THREE.Color(0xd4b06a)
+      }
+      if (/citytile/i.test(`${std.name}`)) {
+        std.normalScale = new THREE.Vector2(1.6, 1.6)
+      }
+      if (root.name === 'research_junk') {
+        if (/lacquer/i.test(std.name)) std.color = new THREE.Color(0x5a241c)
+        if (/wood/i.test(std.name)) std.color = new THREE.Color(0x6a4528)
+        if (/tile/i.test(std.name)) std.color = new THREE.Color(0x2f5548)
+        if (/rope/i.test(std.name)) std.color = new THREE.Color(0xb08958)
       }
       std.needsUpdate = true
     }
@@ -122,13 +152,13 @@ export class CityLibrary {
     return src.clone(true) as THREE.Group
   }
 
-  async loadIds(ids: readonly string[], onProgress?: (text: string) => void): Promise<void> {
+  async loadIds(ids: readonly string[], onProgress?: (text: string, progress: number) => void): Promise<void> {
     let done = 0
     await Promise.all(
       ids.map(async (id) => {
         await this.loadOne(id)
         done += 1
-        onProgress?.(`正在装载城建 ${done}/${ids.length}…`)
+        onProgress?.(`正在装载城建 ${done}/${ids.length}…`, done / Math.max(1, ids.length))
       }),
     )
   }
@@ -160,7 +190,7 @@ export class CityLibrary {
   }
 }
 
-export async function loadCityCore(onProgress?: (text: string) => void): Promise<CityLibrary> {
+export async function loadCityCore(onProgress?: (text: string, progress: number) => void): Promise<CityLibrary> {
   const lib = new CityLibrary()
   await lib.loadIds(CITY_CORE_IDS, onProgress)
   return lib

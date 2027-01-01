@@ -1,4 +1,4 @@
-# CC0 素材致谢（《深蓝漂流》v9 · 澜城考古）
+# CC0 素材致谢（《深蓝漂流》v10 · 澜城考古）
 
 本文件记录仍在使用的 **CC0-1.0 / Public Domain** 模型与贴图，以及本版本新增的项目内程序化资产。未从互联网另行下载未核验模型。许可证统一为 [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)。Poly Haven 贴图同时适用 [Poly Haven license](https://polyhaven.com/license)。
 
@@ -35,7 +35,7 @@ v9 已从发行包移除不再装载的掠食者、沉船、救生舱与高株�
 
 - `hall_xieshan.glb`、`hall_wudian.glb`、`palace_hall.glb`、`paifang.glb`、`city_wall.glb`、`stone_bridge.glb`
 - `pagoda.glb`、`bell_tower.glb`、`palace_gate.glb`、`stone_lion.glb`、`stele.glb`
-- `bronze_bell.glb`、`ding.glb`、`lantern.glb`、`diving_bell.glb`、`research_junk.glb`
+- `bronze_bell.glb`、`bell_rack.glb`、`mallet.glb`、`diver_glove.glb`、`ding.glb`、`lantern.glb`、`diving_bell.glb`、`research_junk.glb`
 - `bagua_ring.glb`、`bronze_mirror.glb`、`celadon_vase.glb`、`jade_bi.glb`
 - `fragment_ding.glb`、`fragment_ding_b.glb`、`fragment_ding_c.glb`、`fragment_vase.glb`、`fragment_vase_b.glb`、`fragment_vase_c.glb`、`fragment_bi.glb`、`fragment_bi_b.glb`
 - `restoration_table.glb`、`museum_shelf.glb`、`brush_tool.glb`、`compass_tool.glb`、`rubbing_kit.glb`、`roof_tile.glb`

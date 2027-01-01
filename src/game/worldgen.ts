@@ -20,13 +20,13 @@ export const DISTRICT_NAME: Record<DistrictId, string> = {
 }
 
 export const DISTRICT_FOG: Record<DistrictId, { color: string; density: number }> = {
-  base: { color: '#c4a46a', density: 0.01 },
-  gate: { color: '#c4a05a', density: 0.008 },
-  market: { color: '#1f6e5c', density: 0.01 },
-  palace: { color: '#0c1c34', density: 0.011 },
-  tower: { color: '#163848', density: 0.01 },
-  tomb: { color: '#3a1410', density: 0.014 },
-  rim: { color: '#2a4e52', density: 0.01 },
+  base: { color: '#8a7048', density: 0.0042 },
+  gate: { color: '#9a7a48', density: 0.0036 },
+  market: { color: '#1a5c50', density: 0.0074 },
+  palace: { color: '#10243c', density: 0.0052 },
+  tower: { color: '#143444', density: 0.0054 },
+  tomb: { color: '#3a1814', density: 0.0072 },
+  rim: { color: '#24484c', density: 0.0058 },
 }
 
 export function radiusXZ(x: number, z: number): number {

@@ -2,6 +2,7 @@ import { DISTRICT_NAME, type DistrictId } from './worldgen.ts'
 import { INSCRIPTIONS } from './lore.ts'
 import type { SaveState } from './save.ts'
 import { ARTIFACTS } from './puzzles.ts'
+import { headingDegrees, markerArrow } from './compass.ts'
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id)
@@ -21,13 +22,35 @@ export class Hud {
   readonly victory = el<HTMLDivElement>('victory-screen')
   private toastTimer = 0
 
-  showLoading(text: string): void {
+  showLoading(text: string, progress = 0): void {
     this.loading.classList.remove('hidden')
     el('loading-text').textContent = text
+    const pct = Math.max(0, Math.min(100, Math.round(progress * 100)))
+    const fill = document.getElementById('loading-fill')
+    const label = document.getElementById('loading-pct')
+    if (fill) fill.style.width = `${pct}%`
+    if (label) label.textContent = `${pct}%`
   }
 
   hideLoading(): void {
     this.loading.classList.add('hidden')
+  }
+
+  showDistrictLoad(text: string, progress: number): void {
+    const wrap = document.getElementById('district-load')
+    const fill = document.getElementById('district-fill')
+    const label = document.getElementById('district-pct')
+    const caption = document.getElementById('district-text')
+    if (!wrap) return
+    wrap.classList.remove('hidden')
+    const pct = Math.max(0, Math.min(100, Math.round(progress * 100)))
+    if (fill) fill.style.width = `${pct}%`
+    if (label) label.textContent = `${pct}%`
+    if (caption) caption.textContent = text
+  }
+
+  hideDistrictLoad(): void {
+    document.getElementById('district-load')?.classList.add('hidden')
   }
 
   showTitle(): void {
@@ -126,7 +149,7 @@ export class Hud {
     el('depth-value').textContent = `${Math.max(0, opts.depth).toFixed(0)} m`
     el('biome-label').textContent = opts.district === 'deck' ? '考古船坞甲板' : DISTRICT_NAME[opts.district]
 
-    const heading = ((-opts.yaw * 180) / Math.PI + 360) % 360
+    const heading = headingDegrees(opts.yaw)
     const dirs = ['北', '东北', '东', '东南', '南', '西南', '西', '西北']
     const dir = dirs[Math.round(heading / 45) % 8]
     el('compass-dir').textContent = dir
@@ -134,11 +157,7 @@ export class Hud {
 
     const row = el('beacon-row')
     row.innerHTML = opts.marks
-      .map((b) => {
-        const rel = ((b.angle * 180) / Math.PI + 540) % 360 - 180
-        const arrow = rel > 18 ? '→' : rel < -18 ? '←' : '↑'
-        return `<span>${arrow} ${b.label}</span>`
-      })
+      .map((b) => `<span>${markerArrow(b.angle)} ${b.label}</span>`)
       .join('')
 
     el('warn-bound').classList.toggle('hidden', !opts.bound)

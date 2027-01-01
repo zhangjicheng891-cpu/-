@@ -169,8 +169,8 @@ def glazed_tile(size: int = 256) -> dict[str, str]:
     col = np.floor(x * 8.0 + (row % 2) * 0.5)
     tile_u = (x * 8.0 + (row % 2) * 0.5) % 1.0
     tile_v = (y * 10.0) % 1.0
-    ridge = np.exp(-((tile_u - 0.5) ** 2) * 28.0)
-    grout = ((tile_u < 0.06) | (tile_u > 0.94) | (tile_v < 0.07) | (tile_v > 0.93)).astype(np.float32)
+    ridge = np.exp(-((tile_u - 0.5) ** 2) * 18.0)
+    grout = ((tile_u < 0.08) | (tile_u > 0.92) | (tile_v < 0.09) | (tile_v > 0.91)).astype(np.float32)
     n = fbm(size, 101, 4, 8.0)
     broken = (fbm(size, 113, 3, 4.0) > 0.72).astype(np.float32)
     glaze = np.stack(
@@ -184,7 +184,7 @@ def glazed_tile(size: int = 256) -> dict[str, str]:
     clay = np.stack([0.38 + n * 0.08, 0.28 + n * 0.05, 0.20 + n * 0.04], axis=-1)
     albedo = glaze * (1.0 - broken[..., None] * 0.65) + clay * (broken[..., None] * 0.65)
     albedo = albedo * (1.0 - grout[..., None] * 0.45) + np.array([0.22, 0.22, 0.20]) * grout[..., None]
-    height = ridge * 0.55 + (1.0 - grout) * 0.2 + n * 0.08 - broken * 0.15
+    height = ridge * 0.85 + (1.0 - grout) * 0.28 + n * 0.08 - broken * 0.15
     rough = np.clip(0.22 + grout * 0.4 + broken * 0.35 + n * 0.08, 0.16, 0.88)
     return _pack("glazed_tile", albedo, height, rough)
 

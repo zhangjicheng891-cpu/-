@@ -20,6 +20,8 @@
         <p class="eyebrow">东方沉城考古</p>
         <h1>深蓝漂流</h1>
         <p id="loading-text">正在寻访澜城…</p>
+        <div id="loading-bar" aria-hidden="true"><span id="loading-fill"></span></div>
+        <p id="loading-pct">0%</p>
       </div>
     </div>
 
@@ -68,6 +70,11 @@
       </div>
 
       <div class="crosshair" id="crosshair"></div>
+      <div id="district-load" class="district-load glass hidden">
+        <span id="district-text">正在装载城区…</span>
+        <div id="district-bar"><i id="district-fill"></i></div>
+        <em id="district-pct">0%</em>
+      </div>
       <div id="interact-prompt" class="prompt hidden"></div>
       <div id="scan-wrap" class="scan-wrap hidden">
         <div class="scan-label" id="scan-label">清理淤泥</div>
@@ -175,7 +182,7 @@
           <h2>文物修复</h2>
           <button id="btn-close-restore" type="button" class="ghost">关闭</button>
         </header>
-        <p class="muted">将残片转到吻合角度后合拢。修复完成的器物会出现在船坞陈列架上。</p>
+        <p class="muted">在画面中拖动残片作三维旋转，靠近吻合处会吸附并发光。右侧按钮仅作无障碍备用。合拢后金缮接缝会出现。</p>
         <div id="restore-body" class="tab-body"></div>
       </div>
     </div>
