@@ -314,12 +314,12 @@ void main() {
   col *= mix(1.0, 0.38, uNight);
 
   float dist = length(vWorld - cameraPosition);
-  float fog = 1.0 - exp(-uFogDensity * dist * 2.85);
-  fog = max(fog, smoothstep(10.0, 34.0, dist));
+  float fog = 1.0 - exp(-uFogDensity * dist * 1.55);
+  fog = max(fog, smoothstep(18.0, 52.0, dist) * 0.85);
   float horizon = 1.0 - smoothstep(0.0, 0.72, abs(normalize(vWorld - cameraPosition).y));
-  fog = max(fog, horizon * smoothstep(3.0, 16.0, dist));
-  float heightFade = smoothstep(-22.0, -0.4, vWorld.y) * smoothstep(6.0, 24.0, dist);
-  fog = max(fog, heightFade);
+  fog = max(fog, horizon * smoothstep(8.0, 28.0, dist) * 0.72);
+  float heightFade = smoothstep(-22.0, -0.4, vWorld.y) * smoothstep(12.0, 36.0, dist);
+  fog = max(fog, heightFade * 0.8);
   float edge = smoothstep(42.0, 78.0, max(abs(vWorld.x), abs(vWorld.z)));
   fog = max(fog, edge);
   col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
@@ -530,13 +530,18 @@ void main() {
   float cb = texture2D(tDiffuse, uv - aberr).b;
   vec3 col = vec3(cr, cg, cb);
 
-  col.r *= mix(1.0, 0.92, uUnderwater);
-  col.g *= mix(1.0, 1.04, uUnderwater);
-  col.b *= mix(1.0, 1.08, uUnderwater);
+  col.r *= mix(1.0, 0.97, uUnderwater);
+  col.g *= mix(1.0, 1.01, uUnderwater);
+  col.b *= mix(1.0, 1.02, uUnderwater);
 
-  float vig = smoothstep(0.98, 0.32, r * uVignette);
-  col *= mix(1.0, vig, 0.42);
-  col = (col - 0.5) * 1.08 + 0.5;
+  float luma = dot(col, vec3(0.299, 0.587, 0.114));
+  float ao = smoothstep(0.02, 0.22, luma);
+  col *= mix(0.9, 1.0, ao);
+
+  float vig = smoothstep(0.98, 0.38, r * uVignette);
+  col *= mix(1.0, vig, 0.28);
+  col = (col - 0.5) * 1.03 + 0.5;
+  col = clamp(col, 0.0, 1.6);
 
   float o2Pulse = 0.5 + 0.5 * sin(uTime * 4.2);
   col = mix(col, vec3(0.15, 0.45, 0.7), uLowO2 * o2Pulse * smoothstep(0.35, 0.95, r) * 0.45);
@@ -572,7 +577,7 @@ void main() {
   float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.4);
   float seam = smoothstep(0.35, 0.95, fres);
   float pulse = 0.75 + 0.25 * sin(uTime * 3.0);
-  vec3 gold = vec3(0.95, 0.74, 0.28) * (0.55 + seam * 1.4) * pulse * uGlow;
-  gl_FragColor = vec4(gold, 0.35 + seam * 0.55);
+  vec3 gold = vec3(0.86, 0.68, 0.28) * (0.28 + seam * 0.55) * pulse * uGlow;
+  gl_FragColor = vec4(gold, 0.18 + seam * 0.32);
 }
 `

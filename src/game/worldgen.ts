@@ -11,22 +11,22 @@ export type DistrictId = 'base' | 'gate' | 'market' | 'palace' | 'tower' | 'tomb
 
 export const DISTRICT_NAME: Record<DistrictId, string> = {
   base: '考古船坞',
-  gate: '城门与瓮城',
+  gate: '瓮城城门',
   market: '市坊街巷',
-  palace: '水下宫殿',
+  palace: '太庙宫殿',
   tower: '藏经阁钟楼',
   tomb: '地宫',
   rim: '城外淤滩',
 }
 
 export const DISTRICT_FOG: Record<DistrictId, { color: string; density: number }> = {
-  base: { color: '#8a7048', density: 0.0042 },
-  gate: { color: '#9a7a48', density: 0.0036 },
-  market: { color: '#1a5c50', density: 0.0074 },
-  palace: { color: '#10243c', density: 0.0052 },
-  tower: { color: '#143444', density: 0.0054 },
-  tomb: { color: '#3a1814', density: 0.0072 },
-  rim: { color: '#24484c', density: 0.0058 },
+  base: { color: '#b89a62', density: 0.0076 },
+  gate: { color: '#b49658', density: 0.007 },
+  market: { color: '#3d6a5e', density: 0.0084 },
+  palace: { color: '#243848', density: 0.008 },
+  tower: { color: '#2a4450', density: 0.008 },
+  tomb: { color: '#2a3438', density: 0.0092 },
+  rim: { color: '#3a5858', density: 0.0082 },
 }
 
 export function radiusXZ(x: number, z: number): number {
@@ -128,9 +128,9 @@ export class HeightField {
 export function seabedColor(x: number, z: number, h: number): [number, number, number] {
   const district = districtAt(x, z, h)
   const n = fbm(x * 0.08, z * 0.08, 3)
-  if (district === 'gate' || district === 'base') return [0.78 + n * 0.08, 0.66 + n * 0.06, 0.38 + n * 0.04]
-  if (district === 'market') return [0.32 + n * 0.05, 0.52 + n * 0.08, 0.38 + n * 0.04]
-  if (district === 'palace' || district === 'tower') return [0.18 + n * 0.04, 0.24 + n * 0.04, 0.34 + n * 0.05]
+  if (district === 'gate' || district === 'base') return [0.72 + n * 0.08, 0.62 + n * 0.06, 0.4 + n * 0.04]
+  if (district === 'market') return [0.5 + n * 0.05, 0.46 + n * 0.05, 0.34 + n * 0.04]
+  if (district === 'palace' || district === 'tower') return [0.38 + n * 0.04, 0.36 + n * 0.04, 0.32 + n * 0.04]
   if (district === 'tomb') return [0.38 + n * 0.05, 0.16 + n * 0.03, 0.12 + n * 0.03]
   return [0.42 + n * 0.05, 0.46 + n * 0.04, 0.36]
 }

@@ -26,32 +26,26 @@ export class Viewmodel {
     const lantern = city?.clone('lantern') ?? this.fallbackLantern()
     this.usedGlb = Boolean(city?.has('compass_tool'))
 
-    this.mount('compass', compass, 0.16, 0.55, 0.15, 0.08)
-    this.mount('brush', brush, 0.95, 1.05, -0.35, 0.18)
-    this.mount('rubbing', rubbing, 0.85, 0.25, 0.4, 0.08)
-    this.mount('lantern', lantern, 0.42, 0.1, 0.15, 0.0)
+    this.mount('compass', compass, 0.52, 0.18, 0.42, 0.04)
+    this.mount('brush', brush, 1.0, 1.05, -0.32, 0.2)
+    this.mount('rubbing', rubbing, 0.62, 0.18, 0.35, 0.06)
+    this.mount('lantern', lantern, 0.4, 0.08, 0.12, 0.0)
+
+    const handLight = new THREE.PointLight(0xffe2c0, 1.6, 1.8, 1.4)
+    handLight.position.set(0.08, 0.12, 0.18)
+    this.group.add(handLight)
 
     for (const id of ['compass', 'brush', 'rubbing', 'lantern'] as ToolId[]) {
       const glove = city?.clone('diver_glove') ?? this.makeGlove()
-      glove.traverse((node) => {
-        const mesh = node as THREE.Mesh
-        if (!mesh.isMesh) return
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-        const brass = mats.some((mat) => /brass|cuff/i.test(`${mesh.name} ${mat?.name ?? ''}`))
-        mesh.material = new THREE.MeshBasicMaterial({
-          color: brass ? 0xb08a3c : 0x141618,
-          fog: false,
-          toneMapped: false,
-        })
-      })
-      glove.scale.setScalar(id === 'compass' ? 1.8 : 2.8)
-      glove.position.set(-0.01, -0.11, 0.03)
-      glove.rotation.set(0.42, 0.12, -0.28)
+      this.lightGlove(glove)
+      glove.scale.setScalar(id === 'compass' ? 0.82 : 0.95)
+      glove.position.set(0.0, id === 'compass' ? -0.06 : -0.09, 0.02)
+      glove.rotation.set(0.5, 0.16, -0.38)
       this.tools.get(id)?.add(glove)
     }
 
-    this.group.position.set(0.42, -0.34, -0.58)
-    this.group.rotation.set(0.06, 0.12, 0.02)
+    this.group.position.set(0.38, -0.3, -0.56)
+    this.group.rotation.set(0.04, 0.1, 0.02)
     camera.add(this.group)
     this.show('compass')
   }
@@ -65,25 +59,54 @@ export class Viewmodel {
     this.show(opts.tool)
     const targetBob = opts.moving ? 1 : 0.22
     this.bob = THREE.MathUtils.lerp(this.bob, targetBob, 1 - Math.exp(-dt * 4))
-    this.swayX = THREE.MathUtils.lerp(this.swayX, Math.sin(opts.time * 1.35) * 0.008 * this.bob, 0.1)
-    this.swayY = THREE.MathUtils.lerp(this.swayY, Math.cos(opts.time * 1.55) * 0.007 * this.bob, 0.1)
+    this.swayX = THREE.MathUtils.lerp(this.swayX, Math.sin(opts.time * 1.35) * 0.006 * this.bob, 0.1)
+    this.swayY = THREE.MathUtils.lerp(this.swayY, Math.cos(opts.time * 1.55) * 0.005 * this.bob, 0.1)
     const brushSwing = opts.brushing ? Math.sin(opts.time * 14) * 0.08 : 0
     const compass = opts.tool === 'compass'
     this.group.position.set(
-      (compass ? 0.34 : 0.32) + this.swayX,
-      (compass ? -0.30 : -0.22) + this.swayY + Math.sin(opts.time * 1.8) * 0.005 * this.bob,
-      compass ? -0.58 : -0.46,
+      (compass ? 0.4 : 0.36) + this.swayX,
+      (compass ? -0.32 : -0.26) + this.swayY + Math.sin(opts.time * 1.8) * 0.004 * this.bob,
+      compass ? -0.62 : -0.5,
     )
     this.group.rotation.z = 0.03 + brushSwing
-    this.group.rotation.x = 0.06 + (opts.brushing ? Math.sin(opts.time * 14) * 0.12 : 0)
-    this.lamp.intensity = opts.lampOn || opts.tool === 'lantern' ? 3.6 : 0
+    this.group.rotation.x = 0.05 + (opts.brushing ? Math.sin(opts.time * 14) * 0.12 : 0)
+    this.lamp.intensity = opts.lampOn || opts.tool === 'lantern' ? 2.4 : 0
   }
 
   private mount(id: ToolId, node: THREE.Object3D, scale: number, rx: number, ry: number, rz: number): void {
     node.scale.setScalar(scale)
     node.rotation.set(rx, ry, rz)
+    node.traverse((child) => {
+      const mesh = child as THREE.Mesh
+      if (!mesh.isMesh) return
+      mesh.frustumCulled = false
+      mesh.renderOrder = 20
+    })
     this.tools.set(id, node)
     this.group.add(node)
+  }
+
+  private lightGlove(glove: THREE.Object3D): void {
+    glove.traverse((node) => {
+      const mesh = node as THREE.Mesh
+      if (!mesh.isMesh) return
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      const next = mats.map((mat) => {
+        const std = (mat as THREE.MeshStandardMaterial).clone()
+        const brass = /brass|cuff/i.test(`${mesh.name} ${std.name}`)
+        std.color = new THREE.Color(brass ? 0xb08a3c : /leather|back|tip/i.test(mesh.name) ? 0x3a2e26 : 0x2c3338)
+        std.metalness = brass ? 0.82 : 0.06
+        std.roughness = brass ? 0.34 : 0.72
+        std.fog = false
+        std.side = THREE.FrontSide
+        std.envMapIntensity = 0.55
+        std.needsUpdate = true
+        return std
+      })
+      mesh.material = Array.isArray(mesh.material) ? next : next[0]
+      mesh.frustumCulled = false
+      mesh.renderOrder = 21
+    })
   }
 
   private fallbackCompass(): THREE.Group {
@@ -106,8 +129,8 @@ export class Viewmodel {
 
   private makeGlove(): THREE.Group {
     const g = new THREE.Group()
-    const neo = new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.78, metalness: 0.04 })
-    const leather = new THREE.MeshStandardMaterial({ color: 0x1c1612, roughness: 0.62 })
+    const neo = new THREE.MeshStandardMaterial({ color: 0x1a1d20, roughness: 0.78, metalness: 0.04 })
+    const leather = new THREE.MeshStandardMaterial({ color: 0x2a221c, roughness: 0.62 })
     const brass = new THREE.MeshStandardMaterial({ color: 0xb08a3c, metalness: 0.85, roughness: 0.32 })
     const palm = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.10, 0.032), neo)
     g.add(palm)
@@ -141,7 +164,7 @@ export class Viewmodel {
     g.add(
       new THREE.Mesh(
         new THREE.CylinderGeometry(0.05, 0.05, 0.1, 10),
-        new THREE.MeshStandardMaterial({ color: 0xffc070, emissive: 0xff9040, emissiveIntensity: 1.2 }),
+        new THREE.MeshStandardMaterial({ color: 0xffc070, emissive: 0xff9040, emissiveIntensity: 0.55 }),
       ),
     )
     return g

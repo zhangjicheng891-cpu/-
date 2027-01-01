@@ -1,5 +1,5 @@
 import { DISTRICT_NAME, type DistrictId } from './worldgen.ts'
-import { INSCRIPTIONS } from './lore.ts'
+import { ARTIFACT_FLAVOR, INSCRIPTIONS, JOURNAL_PREFACE } from './lore.ts'
 import type { SaveState } from './save.ts'
 import { ARTIFACTS } from './puzzles.ts'
 import { headingDegrees, markerArrow } from './compass.ts'
@@ -147,7 +147,7 @@ export class Hud {
     this.setBar('oil', opts.oil / 100, Math.ceil(opts.oil).toString())
     this.setBar('air', opts.air / 100, Math.ceil(opts.air).toString())
     el('depth-value').textContent = `${Math.max(0, opts.depth).toFixed(0)} m`
-    el('biome-label').textContent = opts.district === 'deck' ? '考古船坞甲板' : DISTRICT_NAME[opts.district]
+    el('biome-label').textContent = opts.district === 'deck' ? '考古船坞' : DISTRICT_NAME[opts.district]
 
     const heading = headingDegrees(opts.yaw)
     const dirs = ['北', '东北', '东', '东南', '南', '西南', '西', '西北']
@@ -180,15 +180,17 @@ export class Hud {
           <strong>${known ? ins.title : brushed ? '已清淤，尚未拓印' : '未发现的铭文'}</strong>
           <small>${ins.district}</small>
           <p>${known ? ins.text : '用软毛刷清理淤泥，再用拓包收取文字。'}</p>
+          ${known ? `<p class="muted">${ins.flavor}</p>` : ''}
         </div>
       </article>`
     }).join('')
     const arts = ARTIFACTS.map((a) => {
       const have = a.fragments.filter((f) => save.fragments.includes(f)).length
       const done = save.restored.includes(a.id)
-      return `<div class="item-row"><div><strong>${a.name}</strong><small>${done ? '已修复并陈列' : `残片 ${have}/${a.fragments.length}`}</small></div></div>`
+      const flavor = ARTIFACT_FLAVOR[a.id]
+      return `<div class="item-row"><div><strong>${a.name}</strong><small>${done ? '已修复并陈列' : `残片 ${have}/${a.fragments.length}`}</small><p>${flavor?.desc ?? a.desc}</p></div></div>`
     }).join('')
-    body.innerHTML = `<h3>拓片日志</h3>${entries}<h3>文物</h3>${arts}`
+    body.innerHTML = `<p class="muted">${JOURNAL_PREFACE}</p><h3>拓片日志</h3>${entries}<h3>文物</h3>${arts}`
   }
 
   private setBar(id: string, ratio: number, label: string): void {

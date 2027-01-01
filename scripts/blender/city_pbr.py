@@ -152,8 +152,8 @@ def rotten_lacquer(size: int = 256) -> dict[str, str]:
     np = _np()
     grain = fbm(size, 83, 4, 18.0)
     flake = np.clip(fbm(size, 97, 4, 5.5) - 0.52, 0, 1) * 2.0
-    wood = np.stack([0.28 + grain * 0.10, 0.16 + grain * 0.06, 0.10 + grain * 0.04], axis=-1)
-    lacquer = np.stack([0.55 + grain * 0.08, 0.14 + grain * 0.04, 0.10 + grain * 0.03], axis=-1)
+    wood = np.stack([0.42 + grain * 0.10, 0.30 + grain * 0.06, 0.20 + grain * 0.04], axis=-1)
+    lacquer = np.stack([0.78 + grain * 0.10, 0.72 + grain * 0.08, 0.66 + grain * 0.07], axis=-1)
     albedo = lacquer * (1.0 - flake[..., None] * 0.7) + wood * (flake[..., None] * 0.7)
     height = grain * 0.25 + flake * 0.45
     rough = np.clip(0.32 + flake * 0.4 + grain * 0.12, 0.22, 0.9)
@@ -175,9 +175,9 @@ def glazed_tile(size: int = 256) -> dict[str, str]:
     broken = (fbm(size, 113, 3, 4.0) > 0.72).astype(np.float32)
     glaze = np.stack(
         [
-            0.28 + n * 0.06 + ridge * 0.10,
-            0.42 + n * 0.08 + ridge * 0.12,
-            0.38 + n * 0.07 + ridge * 0.10,
+            0.34 + n * 0.05 + ridge * 0.08,
+            0.40 + n * 0.06 + ridge * 0.08,
+            0.36 + n * 0.05 + ridge * 0.07,
         ],
         axis=-1,
     )

@@ -132,7 +132,7 @@ export class World {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.28
+    this.renderer.toneMappingExposure = 1.06
     this.renderer.shadowMap.enabled = false
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
@@ -146,7 +146,7 @@ export class World {
       underwater: { value: 1 },
     }
 
-    this.scene.fog = new THREE.FogExp2(0xb8924e, 0.0062)
+    this.scene.fog = new THREE.FogExp2(0xb8924e, 0.0074)
     this.scene.background = new THREE.Color('#b8924e')
     this.scene.add(this.hemi, this.ambient, this.sun, this.sun.target)
     this.camera.add(this.fill)
@@ -275,7 +275,7 @@ export class World {
     const palette = DISTRICT_FOG[district]
     const depth = Math.max(0, -camY)
     const fog = new THREE.Color(palette.color)
-    fog.lerp(new THREE.Color('#061018'), Math.min(0.42, depth * 0.012) + night * 0.35)
+    fog.lerp(new THREE.Color('#0a1820'), Math.min(0.28, depth * 0.01) + night * 0.28)
     const heightFog = THREE.MathUtils.clamp(0.72 + depth * 0.018, 0.72, 1.18)
     const density = (palette.density + depth * 0.00012) * heightFog
     const underwater = camY < 0.15
@@ -289,12 +289,14 @@ export class World {
     sceneFog.density = density
     this.scene.background = fog
     this.water.visible = true
-    this.ambient.intensity = district === 'palace' || district === 'tomb' ? 0.28 : 0.4
-    this.hemi.intensity = district === 'gate' ? 1.2 : district === 'tomb' ? 0.5 : 0.95
-    this.hemi.groundColor.set(district === 'palace' ? 0x3a2a22 : 0x3a4a38)
-    this.fill.intensity = district === 'palace' || district === 'tomb' ? 0.55 : 0.85
+    this.ambient.intensity = district === 'palace' || district === 'tomb' ? 0.34 : 0.46
+    this.hemi.intensity = district === 'gate' ? 1.05 : district === 'tomb' ? 0.55 : 0.88
+    this.hemi.color.set(0xe6d3b0)
+    this.hemi.groundColor.set(district === 'palace' ? 0x4a3a2c : 0x3e4a3c)
+    this.fill.intensity = district === 'palace' || district === 'tomb' ? 0.62 : 0.78
+    this.sun.intensity = 1.22
     for (const light of this.lanternLights) {
-      light.intensity = district === 'palace' || district === 'tomb' || district === 'base' ? 3.1 : 1.6
+      light.intensity = district === 'palace' || district === 'tomb' || district === 'base' ? 1.05 : 1.05
     }
   }
 
@@ -328,12 +330,13 @@ export class World {
     underwater: boolean
     lowAir: boolean
     brushing?: boolean
+    visible?: boolean
   }): void {
     this.viewmodel.update(opts.dt, {
       moving: opts.moving,
       tool: opts.tool,
       lampOn: opts.lampOn,
-      visible: true,
+      visible: opts.visible ?? true,
       time: opts.time,
       brushing: opts.brushing,
     })
@@ -496,25 +499,45 @@ export class World {
       piece.traverse((node) => {
         const mesh = node as THREE.Mesh
         if (!mesh.isMesh) return
-        mesh.material = new THREE.MeshStandardMaterial({
-          color,
-          metalness: metal,
-          roughness: id.includes('bi') ? 0.26 : 0.34,
-          depthTest: false,
-          side: THREE.DoubleSide,
-          fog: false,
-          envMapIntensity: 0.9,
-        })
+        const src = mesh.material
+        const cloned = Array.isArray(src) ? src.map((mat) => mat.clone()) : src.clone()
+        const apply = (mat: THREE.Material) => {
+          const std = mat as THREE.MeshStandardMaterial
+          std.fog = false
+          std.depthTest = false
+          std.side = THREE.DoubleSide
+          std.envMapIntensity = 0.7
+          if (std.isMeshStandardMaterial) {
+            std.emissive = new THREE.Color(0x000000)
+            std.emissiveIntensity = 0
+            if (!std.map) {
+              std.color = new THREE.Color(color)
+              std.metalness = metal
+              std.roughness = id.includes('bi') ? 0.28 : 0.36
+            }
+          }
+          std.needsUpdate = true
+        }
+        if (Array.isArray(cloned)) cloned.forEach(apply)
+        else apply(cloned)
+        mesh.material = cloned
         mesh.renderOrder = 80
         mesh.frustumCulled = false
       })
       if (snapped || assembled) {
         const glow = new THREE.Mesh(
-          new THREE.TorusGeometry(0.16, 0.01, 6, 18),
-          new THREE.MeshBasicMaterial({ color: 0xe0b040, depthTest: false, toneMapped: false, fog: false }),
+          new THREE.TorusGeometry(0.15, 0.004, 6, 20),
+          new THREE.MeshBasicMaterial({
+            color: 0xc9a24a,
+            transparent: true,
+            opacity: 0.55,
+            depthTest: false,
+            toneMapped: true,
+            fog: false,
+          }),
         )
         glow.rotation.x = Math.PI / 2
-        glow.renderOrder = 31
+        glow.renderOrder = 81
         piece.add(glow)
       }
       this.restoreRoot.add(piece)
@@ -534,11 +557,21 @@ export class World {
       seam.position.set(-0.3, -0.05, -1.05)
       this.restoreRoot.add(seam)
     }
-    const key = new THREE.PointLight(0xffe2b8, 3.4, 3.2, 1.4)
-    key.position.set(0.18, 0.22, -0.42)
+    const backdrop = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 1.7),
+      new THREE.MeshBasicMaterial({ color: 0xb7aa96, fog: false, depthTest: false }),
+    )
+    backdrop.position.set(-0.08, 0.02, -1.28)
+    backdrop.renderOrder = 70
+    this.restoreRoot.add(backdrop)
+    const key = new THREE.PointLight(0xffe6c8, 1.35, 3.4, 1.6)
+    key.position.set(0.22, 0.28, -0.38)
     this.restoreRoot.add(key)
-    const rim = new THREE.PointLight(0x8ec8d8, 1.6, 2.8, 1.6)
-    rim.position.set(-0.28, 0.08, -0.7)
+    const fill = new THREE.PointLight(0xd8c8b0, 0.55, 3.0, 1.8)
+    fill.position.set(-0.3, 0.05, -0.55)
+    this.restoreRoot.add(fill)
+    const rim = new THREE.PointLight(0xc8d0c4, 0.45, 2.6, 1.8)
+    rim.position.set(-0.18, 0.16, -0.82)
     this.restoreRoot.add(rim)
     this.restoreRoot.visible = true
     if (this.restoreRoot.parent !== this.scene) this.scene.add(this.restoreRoot)
@@ -826,6 +859,8 @@ export class World {
     this.addLantern(-2.2, 46.4, 10.2)
     this.addLantern(2.4, 46.2, 10.2)
     this.addLantern(0.2, 42.2, 3.2, 0xffd090)
+    this.placeClone('stele', 5.6, 36.5, 0.4, 0.72)
+    this.addSilt('sluice-tablet', 5.6, 36.5, 1.1, 1.4)
     for (const z of [38, 33, 28, 23, 18]) {
       this.addLantern(z % 2 === 0 ? -1.6 : 1.6, z, 2.6, 0xffc878)
     }
@@ -863,6 +898,8 @@ export class World {
     this.addSilt('market-wall', -8, -16)
     this.addSilt('bridge-rail', 4, -28.6)
     this.scatterTiles(-10, -22, 18)
+    this.scatterCoins(-7.2, -15.2, 18)
+    this.scatterCoins(-3.5, -22, 14)
     this.addLantern(-6, -18, 3.4)
     this.addLantern(7, -21, 3.4)
   }
@@ -890,16 +927,16 @@ export class World {
     this.addLantern(-5, -64, 3.8, 0xffc070)
     this.addLantern(5, -64, 3.8, 0xffc070)
     this.addLantern(0, -70, 4.4, 0xffa050)
-    const throneKey = new THREE.SpotLight(0xffd2a0, 4.2, 16, 0.42, 0.45, 1.1)
+    const throneKey = new THREE.SpotLight(0xffd2a0, 2.2, 16, 0.42, 0.45, 1.1)
     throneKey.position.set(0.4, this.sampleHeight(0, -66) + 4.6, -64.2)
     throneKey.target.position.set(0, this.sampleHeight(0, -69.2) + 1.7, -69.2)
     this.scene.add(throneKey, throneKey.target)
     const eaveFill = new THREE.HemisphereLight(0xffe2c0, 0x6a5840, 0.35)
     this.scene.add(eaveFill)
-    const algae = new THREE.PointLight(0x66ffcc, 1.4, 12, 1.8)
-    algae.position.set(2, this.sampleHeight(2, -67) + 1.2, -67)
-    this.scene.add(algae)
-    this.lanternLights.push(algae)
+    const altarWarm = new THREE.PointLight(0xffc890, 1.15, 12, 1.8)
+    altarWarm.position.set(0.4, this.sampleHeight(0.4, -68.4) + 1.8, -68.4)
+    this.scene.add(altarWarm)
+    this.lanternLights.push(altarWarm)
   }
 
   private placeTower(): void {
@@ -967,6 +1004,34 @@ export class World {
     inst.instanceMatrix.needsUpdate = true
     this.scene.add(inst)
     this.props.push(inst)
+  }
+
+  private scatterCoins(x: number, z: number, n: number): void {
+    const geo = new THREE.CylinderGeometry(0.08, 0.08, 0.01, 12)
+    const mat = new THREE.MeshStandardMaterial({ color: 0x8a7040, metalness: 0.72, roughness: 0.46 })
+    const inst = new THREE.InstancedMesh(geo, mat, n)
+    const hole = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.04, 0.012, 0.04),
+      new THREE.MeshStandardMaterial({ color: 0x2a2418, roughness: 0.9 }),
+      n,
+    )
+    const dummy = new THREE.Object3D()
+    for (let i = 0; i < n; i++) {
+      const px = x + randRange(-7, 7)
+      const pz = z + randRange(-7, 7)
+      const y = this.sampleHeight(px, pz) + 0.03
+      dummy.position.set(px, y, pz)
+      dummy.rotation.set(randRange(-0.2, 0.2), randRange(0, Math.PI * 2), randRange(-0.15, 0.15))
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+      dummy.position.y = y + 0.002
+      dummy.updateMatrix()
+      hole.setMatrixAt(i, dummy.matrix)
+    }
+    inst.instanceMatrix.needsUpdate = true
+    hole.instanceMatrix.needsUpdate = true
+    this.scene.add(inst, hole)
+    this.props.push(inst, hole)
   }
 
   private queueFlora(id: Cc0ModelId, x: number, z: number, scale: number, yaw: number): void {

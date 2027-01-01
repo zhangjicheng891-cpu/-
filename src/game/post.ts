@@ -33,7 +33,7 @@ export class PostPipeline {
         uTime: { value: 0 },
         uUnderwater: { value: 1 },
         uVignette: { value: 1.15 },
-        uAberration: { value: 0.0018 },
+        uAberration: { value: 0.0006 },
         uLowO2: { value: 0 },
         uCrush: { value: 0 },
         uDroplet: { value: 0 },

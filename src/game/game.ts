@@ -9,7 +9,7 @@ import { loadQuality, saveQuality, QUALITY_LABEL, type QualityTier } from './qua
 import type { CityLibrary } from './city.ts'
 import type { Cc0Library } from './cc0.ts'
 import { isTouchCapable, TouchControls } from './touch.ts'
-import { INTRO_CARDS, INSCRIPTIONS, ENDING_TEXT } from './lore.ts'
+import { INTRO_CARDS, INSCRIPTIONS, ENDING_TEXT, FRAGMENT_LABELS, fragmentFlavor } from './lore.ts'
 import { clearSave, defaultSave, loadSave, writeSave, type SaveState } from './save.ts'
 import {
   ARTIFACTS,
@@ -500,7 +500,7 @@ export class Game {
       if (!this.save.fragments.includes(target.id)) {
         this.save.fragments.push(target.id)
         this.audio.pickup()
-        this.hud.toast(`拾得 ${target.label}`)
+        this.hud.toast(fragmentFlavor(target.id))
         this.persist()
       }
       return
@@ -580,7 +580,7 @@ export class Game {
     if (!title || !body || !this.puzzleKind) return
     if (this.puzzleKind === 'gate') {
       title.textContent = '城门机关 · 三环'
-      const clue = this.save.rubbings.includes('gate-stele') ? '拓片提示：外乾、中离、内坎。' : '先拓瓮城门额，可知环序。'
+      const clue = this.save.rubbings.includes('gate-stele') ? '门额：潮落三更，外乾、中离、内坎。这是开闸的旧凭证。' : '先拓瓮城门额，可知石环次序。'
       body.innerHTML = `<p class="muted">${clue}</p>${this.save.puzzles.gate
         .map(
           (v, i) =>
@@ -592,15 +592,15 @@ export class Game {
     } else if (this.puzzleKind === 'bells') {
       title.textContent = '编钟谜题'
       const clue = this.save.rubbings.includes('tower-mural') || this.save.rubbings.includes('bridge-rail')
-        ? '壁画顺序：徵、宫、羽、商、角。'
-        : '先读钟楼壁画或桥栏拓片。'
+        ? '潮祭次序：徵、宫、羽、商、角。先定城，后顺潮。'
+        : '先读钟楼壁画或桥栏上闻砧留下的刻字。'
       body.innerHTML = `<p class="muted">${clue}</p><div class="bell-row">${BELL_NAMES.map(
         (n, i) => `<button type="button" data-bell="${i}">${n}</button>`,
       ).join('')}</div><p>已击：${this.save.puzzles.bells.map((i) => BELL_NAMES[i]).join(' → ') || '尚未击钟'}</p>
       <p>${this.save.puzzles.bellsSolved ? '钟楼门开。' : '顺序错误会清空重来。'}</p>`
     } else {
       title.textContent = '铜镜光路'
-      body.innerHTML = `<p class="muted">旋转三面铜镜，使光束落到殿印。</p>${this.save.puzzles.mirrors
+      body.innerHTML = `<p class="muted">三面铜镜是旧日测潮光路。旋转镜面，使光束落到殿中潮印。</p>${this.save.puzzles.mirrors
         .map(
           (v, i) =>
             `<div class="puzzle-row"><strong>镜 ${i + 1} · ${((v * 180) / Math.PI).toFixed(0)}°</strong>
@@ -680,13 +680,13 @@ export class Game {
         .map((f) => {
           const turn = this.restoreTurns.get(f) ?? 0
           const snapped = Math.abs(((turn % 360) + 360) % 360) < 18 || Math.abs((((turn % 360) + 360) % 360) - 360) < 18
-          return `<div class="puzzle-row"><span>${f} · ${snapped ? '已吻合' : `${turn}°`}</span>
+          return `<div class="puzzle-row"><span>${FRAGMENT_LABELS[f] ?? f} · ${snapped ? '已吻合' : `${turn}°`}</span>
             <button type="button" data-frag="${f}" data-dir="-15" ${have && !done ? '' : 'disabled'}>左转</button>
             <button type="button" data-frag="${f}" data-dir="15" ${have && !done ? '' : 'disabled'}>右转</button></div>`
         })
         .join('')
       return `<section class="restore-card"><h3>${art.name}</h3><p class="muted">${
-        done ? '已陈列于船坞架上。' : have ? '拖动残片旋转，靠近吻合处会吸附发光。按钮仅作备用。' : '尚未集齐残片。'
+        done ? '已陈列于船坞架上。' : have ? `${art.desc} 拖动残片旋转，吻合处会亮起一线金缮。` : `尚未集齐残片。${art.desc}`
       }</p>${pieces}<button type="button" data-assemble="${art.id}" ${have && !done ? '' : 'disabled'}>尝试合拢</button></section>`
     }).join('')
   }
@@ -744,7 +744,7 @@ export class Game {
       this.save.restored.length >= 1 &&
       this.save.rubbings.length >= 6
     if (!ready) {
-      this.hud.toast('需解开三处机关、修复至少一件文物，并收录六份拓片')
+      this.hud.toast('需解开石环、编钟与铜镜，修复至少一件礼器，并收录六份拓片')
       return
     }
     this.save.ended = true
@@ -799,6 +799,7 @@ export class Game {
         lampOn: false,
         underwater: cam.position.y < 0.2,
         lowAir: false,
+        visible: false,
       })
     } else if (this.mode === 'playing') {
       this.tickPlay(dt)
@@ -814,6 +815,7 @@ export class Game {
         lampOn: this.lampOn,
         underwater: this.player.underwater,
         lowAir: false,
+        visible: false,
       })
       const depth = this.player.onDeck ? 0 : Math.max(0, -this.player.pos.y)
       const district = this.player.onDeck
@@ -830,12 +832,14 @@ export class Game {
         bound: false,
         lowAir: false,
         marks: this.player.onDeck
-          ? [{ label: '船坞甲板', angle: 0 }]
+          ? [{ label: '考古船坞', angle: 0 }]
           : [
               { label: '船坞', pos: { x: 0, z: 46 } },
-              { label: '城门', pos: { x: 0, z: 12 } },
+              { label: '瓮城', pos: { x: 0, z: 12 } },
               { label: '市坊', pos: { x: 0, z: -20 } },
-              { label: '宫殿', pos: { x: 0, z: -62 } },
+              { label: '钟楼', pos: { x: 34, z: -36 } },
+              { label: '太庙', pos: { x: 0, z: -62 } },
+              { label: '地宫', pos: { x: 0, z: -96 } },
             ].map((b) => ({
               label: b.label,
               angle: markerAngle(b.pos.x - this.player.pos.x, b.pos.z - this.player.pos.z, this.player.yaw),
@@ -902,16 +906,28 @@ export class Game {
       this.hud.setPrompt(null)
       this.hud.setLockHint(false)
     } else if (target) {
-      this.hud.setPrompt(this.touch.enabled ? `互动 ${target.label}` : `[E] ${target.label}`)
+      const ins = target.kind === 'inscription' ? INSCRIPTIONS.find((i) => i.id === target.id) : undefined
+      const flavor = ins?.flavor
+        ? ` · ${ins.flavor}`
+        : target.kind === 'fragment'
+          ? ` · ${fragmentFlavor(target.id)}`
+          : target.kind === 'restore'
+            ? ' · 把残片送回案上，以金缮承认裂痕。'
+            : target.kind === 'seal'
+              ? ' · 以礼启之，勿以力夺。'
+              : ''
+      this.hud.setPrompt(this.touch.enabled ? `互动 ${target.label}${flavor}` : `[E] ${target.label}${flavor}`)
     } else if (this.player.nearBase()) {
       this.hud.setPrompt(this.player.onDeck ? '[E] 离开船坞' : '[E] 登上船坞补给')
     } else this.hud.setPrompt(null)
 
     const marks = [
       { label: '船坞', pos: new THREE.Vector3(0, 0, 46) },
-      { label: '城门', pos: new THREE.Vector3(0, 0, 12) },
+      { label: '瓮城', pos: new THREE.Vector3(0, 0, 12) },
       { label: '市坊', pos: new THREE.Vector3(0, 0, -20) },
-      { label: '宫殿', pos: new THREE.Vector3(0, 0, -62) },
+      { label: '钟楼', pos: new THREE.Vector3(34, 0, -36) },
+      { label: '太庙', pos: new THREE.Vector3(0, 0, -62) },
+      { label: '地宫', pos: new THREE.Vector3(0, 0, -96) },
     ].map((b) => ({
       label: b.label,
       angle: markerAngle(b.pos.x - this.player.pos.x, b.pos.z - this.player.pos.z, this.player.yaw),
@@ -1156,6 +1172,7 @@ export class Game {
       this.introIndex = 0
       this.renderIntro()
       this.hud.showIntro()
+      this.shotLock = false
       return
     }
     if (name === 'gate') {
