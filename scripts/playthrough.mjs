@@ -29,10 +29,47 @@ const result = await page.evaluate(async () => {
   api.brushAll()
   api.rubAll()
   api.collectFragments()
-  api.solveGate()
-  api.solveBells()
-  api.solveMirrors()
+
+  const gateTarget = [0, 2, 4]
+  for (let i = 0; i < 3; i++) {
+    api.aimGate(i)
+    let guard = 0
+    while ((((api.getState().save.puzzles.gate[i] % 8) + 8) % 8) !== gateTarget[i] && guard < 10) {
+      api.clickWorld()
+      guard += 1
+    }
+  }
+  if (!api.getState().save.puzzles.gateSolved) throw new Error('gate rings were not solved by in-world clicks')
+
+  for (const idx of [4, 0, 3, 1, 2]) {
+    api.aimBell(idx)
+    api.clickWorld()
+  }
+  if (!api.getState().save.puzzles.bellsSolved) throw new Error('bells were not solved by in-world clicks')
+
+  const wrap = (a) => {
+    let x = a
+    while (x > Math.PI) x -= Math.PI * 2
+    while (x < -Math.PI) x += Math.PI * 2
+    return x
+  }
+  for (let i = 0; i < 3; i++) {
+    api.aimMirror(i)
+    const target = [0, 0.55, -0.35][i]
+    let guard = 0
+    while (Math.abs(wrap(api.getState().save.puzzles.mirrors[i]) - target) > 0.18 && guard < 80) {
+      const before = api.getState().save.puzzles.mirrors[i]
+      api.clickWorld()
+      if (api.getState().save.puzzles.mirrors[i] === before) throw new Error(`mirror ${i} click missed`)
+      guard += 1
+    }
+  }
+  if (!api.getState().save.puzzles.mirrorsSolved) throw new Error('mirrors were not solved by in-world clicks')
+
+  api.openRestore()
+  api.restoreDrag(120)
   api.restoreOne('ding')
+
   api.teleport(0, -12, -60, 0, 0.2)
   await new Promise((r) => setTimeout(r, 500))
   const mid = api.getState()

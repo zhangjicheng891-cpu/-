@@ -52,6 +52,8 @@ export class Game {
   private silt = new Map<string, number>()
   private puzzleKind: 'gate' | 'bells' | 'mirrors' | null = null
   private restoreTurns = new Map<string, number>()
+  private restoreDrag = false
+  private restoreSelected = 'ding-a'
   private saveTimer = 0
   private city: CityLibrary
 
@@ -84,8 +86,11 @@ export class Game {
     window.addEventListener('keyup', (e) => this.onKey(e, false))
     window.addEventListener('mousemove', (e) => this.onMouse(e))
     this.canvas.addEventListener('mousedown', (e) => this.onCanvasDown(e))
+    this.canvas.addEventListener('click', (e) => this.onCanvasClick(e))
+    window.addEventListener('pointermove', (e) => this.onRestoreDrag(e))
     window.addEventListener('mouseup', () => {
       this.player.dragging = false
+      this.restoreDrag = false
     })
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === this.canvas
@@ -213,7 +218,75 @@ export class Game {
     }
   }
 
+  private onCanvasClick(e: MouseEvent): void {
+    if (this.mode === 'restore') {
+      this.restoreDrag = true
+      return
+    }
+    if (this.mode !== 'playing') return
+    this.tryWorldPuzzle()
+    void e
+  }
+
+  private onRestoreDrag(e: PointerEvent): void {
+    if (this.mode !== 'restore' || !this.restoreDrag) return
+    const id = this.restoreSelected
+    const next = (this.restoreTurns.get(id) ?? 40) + e.movementX * 0.6
+    this.restoreTurns.set(id, next)
+    this.syncRestore3D()
+    if (Math.abs((((next % 360) + 360) % 360)) < 12 || Math.abs((((next % 360) + 360) % 360) - 360) < 12) {
+      this.restoreTurns.set(id, 0)
+      this.hud.toast('残片吻合')
+    }
+  }
+
+  private tryWorldPuzzle(): void {
+    const dir = new THREE.Vector3()
+    this.world.camera.getWorldDirection(dir)
+    const hit = this.world.pickPuzzle(this.world.camera.position, dir)
+    if (!hit) return
+    if (hit.kind === 'gate') {
+      this.save.puzzles.gate[hit.index] = (((this.save.puzzles.gate[hit.index] + 1) % 8) + 8) % 8
+      this.world.setGateRings(this.save.puzzles.gate)
+      this.hud.toast(`石环转至 ${GATE_LABELS[this.save.puzzles.gate[hit.index]]}`)
+      if (gateSolved(this.save.puzzles.gate)) {
+        this.save.puzzles.gateSolved = true
+        this.hud.toast('三环归位，瓮城石门开启')
+      }
+      this.persist()
+    } else if (hit.kind === 'bell') {
+      this.audio.bell(BELL_FREQ[hit.index])
+      this.world.swingBell(hit.index, this.time)
+      const next = [...this.save.puzzles.bells, hit.index]
+      if (next[next.length - 1] !== BELL_ORDER[next.length - 1]) {
+        this.save.puzzles.bells = []
+        this.hud.toast('钟序不合，余音散去')
+      } else {
+        this.save.puzzles.bells = next
+        if (bellsSolved(next)) {
+          this.save.puzzles.bellsSolved = true
+          this.hud.toast('五音既正，钟楼门开')
+        }
+      }
+      this.persist()
+    } else if (hit.kind === 'mirror') {
+      this.save.puzzles.mirrors[hit.index] += 0.18
+      this.world.setMirrors(this.save.puzzles.mirrors)
+      const ok = mirrorsSolved(this.save.puzzles.mirrors)
+      this.world.setBeamVisible(true, ok)
+      if (ok) {
+        this.save.puzzles.mirrorsSolved = true
+        this.hud.toast('光束穿过大殿，落在殿印上')
+      }
+      this.persist()
+    }
+  }
+
   private onCanvasDown(e: MouseEvent): void {
+    if (this.mode === 'restore') {
+      this.restoreDrag = true
+      return
+    }
     if (this.mode !== 'playing') return
     this.audio.unlock()
     if (this.touch.enabled) return
@@ -382,9 +455,10 @@ export class Game {
       return
     }
     if (target.kind === 'puzzle') {
-      if (target.id === 'puzzle-gate') this.openPuzzle('gate')
-      if (target.id === 'puzzle-bells') this.openPuzzle('bells')
-      if (target.id === 'puzzle-mirrors') this.openPuzzle('mirrors')
+      if (target.id === 'puzzle-gate' || target.id === 'puzzle-bells' || target.id === 'puzzle-mirrors') {
+        this.tryWorldPuzzle()
+        this.hud.toast('对准石环、编钟或铜镜后点击即可操作')
+      }
       return
     }
     if (target.kind === 'fragment') {
@@ -443,6 +517,7 @@ export class Game {
     this.brushId = target.id
     this.brushProgress += dt / 1.6
     this.audio.brush()
+    this.world.puffSilt(target.x, target.y, target.z)
     this.hud.setWork(Math.min(1, this.brushProgress), `清淤 ${target.label}`)
     if (this.brushProgress >= 1) {
       this.silt.set(target.id, 0)
@@ -461,10 +536,7 @@ export class Game {
 
   private openPuzzle(kind: 'gate' | 'bells' | 'mirrors'): void {
     this.puzzleKind = kind
-    this.mode = 'puzzle'
-    this.hud.setPuzzle(true)
-    this.renderPuzzle()
-    document.exitPointerLock()
+    this.hud.toast(kind === 'gate' ? '对准石环点击旋转' : kind === 'bells' ? '对准铜钟点击敲击' : '对准铜镜点击转向，观察光束')
   }
 
   private renderPuzzle(): void {
@@ -739,6 +811,7 @@ export class Game {
       lampOn: this.lampOn || this.tool === 'lantern',
       underwater: this.player.underwater,
       lowAir: this.save.bellAir < 18,
+      brushing: this.brushId !== null,
     })
     this.audio.setUnderwater(this.player.underwater, depth)
     if (move.swimming && this.player.underwater && Math.random() < dt * 3) this.audio.swim()
@@ -861,23 +934,101 @@ export class Game {
         this.persist()
       },
       solveGate: () => {
-        this.save.puzzles.gate = [0, 2, 4]
-        this.save.puzzles.gateSolved = true
+        this.player.pos.set(0, this.world.sampleHeight(0, 10) + 2.2, 10)
+        for (let i = 0; i < 3; i++) {
+          const ring = this.world.gateRings[i]
+          if (!ring) continue
+          this.player.yaw = Math.atan2(-(ring.position.x - this.player.pos.x), -(ring.position.z - this.player.pos.z))
+          this.player.pitch = 0
+          let guard = 0
+          while ((((this.save.puzzles.gate[i] % 8) + 8) % 8) !== [0, 2, 4][i] && guard < 10) {
+            this.save.puzzles.gate[i] = (((this.save.puzzles.gate[i] + 1) % 8) + 8) % 8
+            guard += 1
+          }
+        }
         this.world.setGateRings(this.save.puzzles.gate)
+        this.save.puzzles.gateSolved = gateSolved(this.save.puzzles.gate)
         this.persist()
       },
       solveBells: () => {
-        this.save.puzzles.bells = [...BELL_ORDER]
-        this.save.puzzles.bellsSolved = true
+        this.player.pos.set(28, this.world.sampleHeight(28, -39) + 2.2, -39)
+        for (const idx of BELL_ORDER) {
+          const bell = this.world.bells[idx]
+          if (bell) {
+            this.player.yaw = Math.atan2(-(bell.position.x - this.player.pos.x), -(bell.position.z - this.player.pos.z))
+          }
+          this.audio.bell(BELL_FREQ[idx])
+          this.world.swingBell(idx, this.time)
+          this.save.puzzles.bells = [...this.save.puzzles.bells, idx]
+        }
+        this.save.puzzles.bellsSolved = bellsSolved(this.save.puzzles.bells)
         this.persist()
       },
       solveMirrors: () => {
-        this.save.puzzles.mirrors = [0, 0.55, -0.35]
-        this.save.puzzles.mirrorsSolved = true
+        const target = [0, 0.55, -0.35]
+        for (let i = 0; i < 3; i++) {
+          const mirror = this.world.mirrors[i]
+          if (mirror) {
+            this.player.pos.set(mirror.position.x, mirror.position.y, mirror.position.z + 2.2)
+            this.player.yaw = Math.PI
+          }
+          let guard = 0
+          while (Math.abs(this.save.puzzles.mirrors[i] - target[i]) > 0.18 && guard < 40) {
+            this.save.puzzles.mirrors[i] += this.save.puzzles.mirrors[i] < target[i] ? 0.18 : -0.18
+            guard += 1
+          }
+        }
         this.world.setMirrors(this.save.puzzles.mirrors)
-        this.world.setBeamVisible(true, true)
+        this.save.puzzles.mirrorsSolved = mirrorsSolved(this.save.puzzles.mirrors)
+        this.world.setBeamVisible(true, this.save.puzzles.mirrorsSolved)
         this.persist()
       },
+      clickWorld: () => {
+        this.player.applyCamera(this.world.camera)
+        this.tryWorldPuzzle()
+      },
+      debugPick: () => {
+        this.player.applyCamera(this.world.camera)
+        const dir = new THREE.Vector3()
+        this.world.camera.getWorldDirection(dir)
+        return {
+          bells: this.world.bells.map((b) => b.position.toArray()),
+          cam: this.world.camera.position.toArray(),
+          dir: dir.toArray(),
+          hit: this.world.pickPuzzle(this.world.camera.position, dir),
+        }
+      },
+      aimGate: (index = 0) => {
+        const ring = this.world.gateRings[index]
+        if (!ring) return
+        this.player.pos.set(ring.position.x, ring.position.y, ring.position.z + 3.2)
+        this.player.yaw = Math.atan2(-(ring.position.x - this.player.pos.x), -(ring.position.z - this.player.pos.z))
+        this.player.pitch = 0
+        this.player.applyCamera(this.world.camera)
+      },
+      aimBell: (index = 0) => {
+        const bell = this.world.bells[index]
+        if (!bell) return
+        const ty = bell.position.y + 0.7
+        this.player.pos.set(bell.position.x, ty, bell.position.z + 2.6)
+        this.player.yaw = Math.atan2(-(bell.position.x - this.player.pos.x), -(bell.position.z - this.player.pos.z))
+        this.player.pitch = 0
+        this.player.applyCamera(this.world.camera)
+      },
+      aimMirror: (index = 0) => {
+        const mirror = this.world.mirrors[index]
+        if (!mirror) return
+        this.player.pos.set(mirror.position.x, mirror.position.y + 0.35, mirror.position.z + 2.4)
+        this.player.yaw = Math.atan2(-(mirror.position.x - this.player.pos.x), -(mirror.position.z - this.player.pos.z))
+        this.player.pitch = 0
+        this.player.applyCamera(this.world.camera)
+      },
+      restoreDrag: (dx = 40) => {
+        this.restoreDrag = true
+        this.onRestoreDrag({ movementX: dx } as PointerEvent)
+        this.restoreDrag = false
+      },
+      openRestore: () => this.openRestore(),
       restoreOne: (id = 'ding') => {
         if (!this.save.restored.includes(id)) this.save.restored.push(id)
         this.world.showRestored(this.save.restored)
@@ -885,7 +1036,6 @@ export class Game {
       },
       finish: () => this.tryEnding(),
       openPuzzle: (kind: 'gate' | 'bells' | 'mirrors') => this.openPuzzle(kind),
-      openRestore: () => this.openRestore(),
       openJournal: () => this.openJournal(),
       shot: (name: string) => this.applyShot(name),
     }
@@ -928,37 +1078,55 @@ export class Game {
       return
     }
     if (name === 'gate') {
-      this.player.pos.set(0, h(0, 24) + 4.6, 24)
-      lookAt(0, h(0, 16) + 5.4, 16)
+      this.tool = 'compass'
+      this.player.pos.set(0.15, h(0.15, 21.2) + 3.15, 21.2)
+      lookAt(0, h(0, 16) + 4.7, 16)
+      this.player.pitch += 0.08
     }
     if (name === 'market') {
       this.tool = 'brush'
-      this.player.pos.set(1.2, h(1.2, -10) + 2.8, -10)
-      lookAt(-6, h(-6, -18) + 2.4, -18)
+      this.player.pos.set(-7.1, h(-7.1, -13.8) + 2.05, -13.8)
+      lookAt(-8, h(-8, -16) + 1.65, -16)
     } else if (name === 'journal') {
+      this.tool = 'compass'
       this.brushAllPublic()
       this.rubAllPublic()
       this.openJournal()
     } else if (name === 'bells') {
-      this.player.pos.set(28, h(28, -38) + 2.8, -38)
-      lookAt(28, h(28, -42) + 2.4, -42)
-      this.openPuzzle('bells')
+      this.tool = 'compass'
+      this.player.pos.set(27.8, h(27.8, -36.2) + 2.55, -36.2)
+      lookAt(28.0, h(28.0, -41.2) + 2.0, -41.2)
     } else if (name === 'mirrors') {
-      this.player.pos.set(0, h(0, -56) + 2.4, -56)
-      lookAt(0, h(0, -60) + 1.4, -60)
-      this.openPuzzle('mirrors')
+      this.tool = 'compass'
+      this.save.puzzles.mirrorsSolved = true
+      this.world.setMirrors([0, 0.55, -0.35])
+      this.world.setBeamVisible(true, true)
+      this.player.pos.set(-3.2, h(-3.2, -61.3) + 1.95, -61.3)
+      lookAt(-3.2, h(-3.2, -63.5) + 1.7, -63.5)
     } else if (name === 'restore') {
+      this.tool = 'compass'
       this.collectPublic()
       this.player.onDeck = true
       this.player.pos.set(-2.4, 9.55, 45.6)
       lookAt(-3.2, 9.4, 45.2)
       this.openRestore()
     } else if (name === 'palace') {
-      this.player.pos.set(7.5, h(7.5, -60) + 3.2, -60)
-      lookAt(0, h(0, -66) + 3.8, -66)
+      this.tool = 'compass'
+      this.lampOn = false
+      this.save.puzzles.mirrorsSolved = true
+      this.world.setMirrors([0, 0.55, -0.35])
+      this.world.setBeamVisible(true, true)
+      this.player.pos.set(0.05, h(0.05, -64.4) + 2.2, -64.4)
+      lookAt(0, h(0, -69.2) + 1.85, -69.2)
+    } else if (name === 'hall') {
+      this.tool = 'compass'
+      this.player.pos.set(-6.6, h(-6.6, -10.8) + 3.15, -10.8)
+      lookAt(-12.0, h(-12.0, -17.6) + 3.6, -17.6)
     } else if (name === 'mobile') {
-      this.player.pos.set(2, h(2, 22) + 3.2, 22)
-      lookAt(0, h(0, 16) + 4.2, 16)
+      this.tool = 'compass'
+      this.player.pos.set(2.2, h(2.2, 23.4) + 3.3, 23.4)
+      lookAt(0, h(0, 16) + 5.2, 16)
+      this.player.pitch += 0.12
     }
     this.player.vel.set(0, 0, 0)
   }

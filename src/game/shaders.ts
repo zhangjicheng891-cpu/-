@@ -202,11 +202,12 @@ void main() {
   col *= mix(1.0, 0.26, uNight);
   float horizon = 1.0 - smoothstep(0.0, 0.62, abs(viewDir.y));
   float distFade = 1.0 - exp(-uFogDensity * dist * 1.85);
-  col = mix(col, uFogColor, clamp(distFade + horizon * 1.0, 0.0, 1.0));
+  col = mix(col, uFogColor, clamp(distFade * 0.72 + horizon * 0.35, 0.0, 1.0));
   if (underwater) {
-    float lookUp = smoothstep(-0.05, 0.55, viewDir.y);
-    alpha *= (0.38 + 0.62 * lookUp) * (1.0 - horizon * 0.35) * (1.0 - smoothstep(0.18, 0.82, distFade));
-    col = mix(col, uFogColor, clamp(horizon * 0.55 + distFade * 0.65, 0.0, 1.0));
+    float lookUp = smoothstep(-0.08, 0.42, viewDir.y);
+    alpha *= (0.55 + 0.45 * lookUp) * (1.0 - horizon * 0.12) * (1.0 - smoothstep(0.35, 0.95, distFade));
+    col = mix(col, uFogColor, clamp(horizon * 0.12 + distFade * 0.22, 0.0, 1.0));
+    col += vec3(0.18, 0.28, 0.22) * lookUp * (0.35 + 0.25 * sin(vWorld.x * 0.4 + uTime));
   }
   alpha = mix(alpha, underwater ? 0.0 : 1.0, clamp(distFade, 0.0, 1.0));
   gl_FragColor = vec4(col, alpha);
@@ -408,7 +409,8 @@ void main() {
   float n = sin(vWorld.x * 0.21 + uTime * 0.55) * sin(vWorld.z * 0.17 - uTime * 0.4);
   float flicker = 0.72 + 0.28 * n;
   float view = abs(dot(normalize(vNormalW), normalize(cameraPosition - vWorld)));
-  float a = edge * fade * 0.11 * flicker * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
+  float n2 = sin(vWorld.x * 0.73 - uTime * 0.8) * sin(vWorld.z * 0.61 + uTime * 0.5);
+  float a = edge * fade * 0.14 * flicker * (0.55 + 0.45 * n2) * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
   float dist = length(vWorld - cameraPosition);
   a *= exp(-uFogDensity * dist * 0.35);
   vec3 col = mix(vec3(0.78, 0.94, 1.0), uFogColor, 0.18);

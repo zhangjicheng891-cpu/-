@@ -11,8 +11,6 @@ export const CC0_MODEL_IDS = [
   'coral-branch',
   'coral-fan-purple',
   'coral-reef-cluster-light',
-  'kelp-forest-cluster-light',
-  'kelp-strand-tall',
   'seaweed',
 ] as const
 
@@ -51,7 +49,6 @@ export interface PbrMaps {
 export interface Cc0TextureLibrary {
   sand: PbrMaps
   rock: PbrMaps
-  deck: PbrMaps
 }
 
 export const CC0_INSTANCE_IDS: Cc0ModelId[] = [
@@ -59,8 +56,6 @@ export const CC0_INSTANCE_IDS: Cc0ModelId[] = [
   'coral-branch',
   'coral-fan-purple',
   'coral-reef-cluster-light',
-  'kelp-forest-cluster-light',
-  'kelp-strand-tall',
   'seaweed',
   'barramundi-fish',
   'koi-set-three-fish',
@@ -198,8 +193,6 @@ const FLORA_IDS = new Set<Cc0ModelId>([
   'coral-branch',
   'coral-fan-purple',
   'coral-reef-cluster-light',
-  'kelp-forest-cluster-light',
-  'kelp-strand-tall',
   'seaweed',
 ])
 
@@ -265,12 +258,11 @@ export async function loadCc0Assets(onProgress?: (text: string) => void): Promis
 
   let textures: Cc0TextureLibrary | null = null
   try {
-    const [sand, rock, deck] = await Promise.all([
+    const [sand, rock] = await Promise.all([
       loadPbrSet(texLoader, 'seabed_sand'),
       loadPbrSet(texLoader, 'basalt_rock'),
-      loadPbrSet(texLoader, 'lifepod_deck_plate'),
     ])
-    textures = { sand, rock, deck }
+    textures = { sand, rock }
     records.push({ id: 'textures-cc0', url: assetUrl('textures/cc0/'), ok: true, fallback: false })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

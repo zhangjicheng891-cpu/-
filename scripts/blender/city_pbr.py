@@ -85,7 +85,7 @@ def height_to_normal(height, strength: float = 4.0):
 
 def save_rgb(path: str, rgb) -> None:
     Image = _image()
-    Image.fromarray(rgb, mode="RGB").save(path, quality=88, optimize=True)
+    Image.fromarray(rgb, mode="RGB").save(path, quality=72, optimize=True)
 
 
 def save_gray(path: str, gray) -> None:
@@ -112,7 +112,7 @@ def _pack(name: str, albedo, height, roughness, metallic=None) -> dict[str, str]
     return maps
 
 
-def weathered_stone(size: int = 512) -> dict[str, str]:
+def weathered_stone(size: int = 256) -> dict[str, str]:
     np = _np()
     n = fbm(size, 11, 6, 5.0)
     cracks = np.clip(1.0 - np.abs(fbm(size, 29, 4, 9.0) - 0.5) * 6.0, 0, 1)
@@ -133,7 +133,7 @@ def weathered_stone(size: int = 512) -> dict[str, str]:
     return _pack("weathered_stone", base, height, rough)
 
 
-def verdigris_bronze(size: int = 512) -> dict[str, str]:
+def verdigris_bronze(size: int = 256) -> dict[str, str]:
     np = _np()
     n = fbm(size, 53, 5, 6.0)
     patina = np.clip(fbm(size, 71, 5, 3.4) - 0.28, 0, 1)
@@ -148,19 +148,19 @@ def verdigris_bronze(size: int = 512) -> dict[str, str]:
     return _pack("verdigris_bronze", albedo, height, rough, metal)
 
 
-def rotten_lacquer(size: int = 512) -> dict[str, str]:
+def rotten_lacquer(size: int = 256) -> dict[str, str]:
     np = _np()
     grain = fbm(size, 83, 4, 18.0)
     flake = np.clip(fbm(size, 97, 4, 5.5) - 0.52, 0, 1) * 2.0
     wood = np.stack([0.28 + grain * 0.10, 0.16 + grain * 0.06, 0.10 + grain * 0.04], axis=-1)
-    lacquer = np.stack([0.42 + grain * 0.06, 0.08 + grain * 0.03, 0.07 + grain * 0.02], axis=-1)
+    lacquer = np.stack([0.55 + grain * 0.08, 0.14 + grain * 0.04, 0.10 + grain * 0.03], axis=-1)
     albedo = lacquer * (1.0 - flake[..., None] * 0.7) + wood * (flake[..., None] * 0.7)
     height = grain * 0.25 + flake * 0.45
     rough = np.clip(0.32 + flake * 0.4 + grain * 0.12, 0.22, 0.9)
     return _pack("rotten_lacquer", albedo, height, rough)
 
 
-def glazed_tile(size: int = 512) -> dict[str, str]:
+def glazed_tile(size: int = 256) -> dict[str, str]:
     np = _np()
     ys = np.linspace(0, 1, size, endpoint=False, dtype=np.float32)
     xs = np.linspace(0, 1, size, endpoint=False, dtype=np.float32)
@@ -175,9 +175,9 @@ def glazed_tile(size: int = 512) -> dict[str, str]:
     broken = (fbm(size, 113, 3, 4.0) > 0.72).astype(np.float32)
     glaze = np.stack(
         [
-            0.18 + n * 0.06 + ridge * 0.08,
-            0.28 + n * 0.08 + ridge * 0.10,
-            0.26 + n * 0.07 + ridge * 0.08,
+            0.28 + n * 0.06 + ridge * 0.10,
+            0.42 + n * 0.08 + ridge * 0.12,
+            0.38 + n * 0.07 + ridge * 0.10,
         ],
         axis=-1,
     )
@@ -238,6 +238,68 @@ def celadon(size: int = 256) -> dict[str, str]:
     height = n * 0.15 + crackle * 0.25
     rough = np.clip(0.18 + crackle * 0.22 + n * 0.08, 0.1, 0.55)
     return _pack("celadon", albedo, height, rough)
+
+
+def bake_plaque() -> dict[str, str]:
+    np = _np()
+    Image = _image()
+    from PIL import ImageDraw, ImageFont
+
+    size = 256
+    img = Image.new("RGB", (size, size), (168, 164, 148))
+    draw = ImageDraw.Draw(img)
+    font_path = "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"
+    try:
+        font = ImageFont.truetype(font_path, 84)
+        small = ImageFont.truetype(font_path, 22)
+    except Exception:
+        font = ImageFont.load_default()
+        small = font
+    draw.rectangle((10, 10, size - 10, size - 10), outline=(48, 44, 36), width=8)
+    draw.rectangle((22, 22, size - 22, size - 22), outline=(96, 90, 74), width=3)
+    draw.text((size * 0.16, size * 0.22), "澜城", fill=(28, 24, 18), font=font)
+    draw.text((size * 0.20, size * 0.70), "潮落三更", fill=(52, 46, 36), font=small)
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    albedo = os.path.join(CACHE_DIR, "plaque_albedo.jpg")
+    img.save(albedo, quality=74)
+    n = fbm(size, 201, 4, 6.0)
+    height = n * 0.25
+    rough = np.clip(0.62 + n * 0.15, 0.4, 0.9)
+    maps = {
+        "albedo": albedo,
+        "normal": os.path.join(CACHE_DIR, "plaque_normal.jpg"),
+        "roughness": os.path.join(CACHE_DIR, "plaque_roughness.jpg"),
+    }
+    save_rgb(maps["normal"], height_to_normal(height, 2.0))
+    save_gray(maps["roughness"], rough)
+    return maps
+
+
+def bake_mural() -> dict[str, str]:
+    np = _np()
+    Image = _image()
+    from PIL import ImageDraw
+
+    size = 256
+    img = Image.new("RGB", (size, size), (118, 78, 52))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((16, 16, size - 16, size - 16), outline=(62, 40, 28), width=10)
+    draw.ellipse((70, 90, 250, 300), fill=(46, 92, 78))
+    draw.polygon([(280, 320), (360, 120), (450, 320)], fill=(92, 48, 36))
+    draw.rectangle((90, 340, 420, 400), fill=(38, 54, 62))
+    draw.ellipse((300, 70, 390, 150), fill=(196, 164, 82))
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    albedo = os.path.join(CACHE_DIR, "mural_albedo.jpg")
+    img.save(albedo, quality=74)
+    n = fbm(size, 211, 4, 5.0)
+    maps = {
+        "albedo": albedo,
+        "normal": os.path.join(CACHE_DIR, "mural_normal.jpg"),
+        "roughness": os.path.join(CACHE_DIR, "mural_roughness.jpg"),
+    }
+    save_rgb(maps["normal"], height_to_normal(n * 0.2, 2.0))
+    save_gray(maps["roughness"], np.clip(0.7 + n * 0.12, 0.5, 0.92))
+    return maps
 
 
 def bake_city() -> dict[str, dict[str, str]]:

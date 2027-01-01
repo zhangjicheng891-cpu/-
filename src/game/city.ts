@@ -13,10 +13,10 @@ export const CITY_CORE_IDS = [
 ] as const
 
 export const CITY_GATE_IDS = ['paifang', 'city_wall', 'stone_lion', 'stele', 'bagua_ring', 'hall_xieshan'] as const
-export const CITY_MARKET_IDS = ['stone_bridge', 'hall_xieshan', 'stele', 'roof_tile', 'celadon_vase', 'fragment_vase'] as const
-export const CITY_PALACE_IDS = ['palace_gate', 'hall_wudian', 'bronze_mirror', 'ding', 'fragment_ding', 'stele'] as const
+export const CITY_MARKET_IDS = ['stone_bridge', 'hall_xieshan', 'stele', 'roof_tile', 'celadon_vase', 'fragment_vase', 'fragment_vase_b', 'fragment_vase_c'] as const
+export const CITY_PALACE_IDS = ['palace_gate', 'palace_hall', 'bronze_mirror', 'ding', 'fragment_ding', 'fragment_ding_b', 'fragment_ding_c', 'stele'] as const
 export const CITY_TOWER_IDS = ['pagoda', 'bell_tower', 'bronze_bell', 'stele'] as const
-export const CITY_TOMB_IDS = ['jade_bi', 'fragment_bi', 'stele', 'lantern'] as const
+export const CITY_TOMB_IDS = ['jade_bi', 'fragment_bi', 'fragment_bi_b', 'stele', 'lantern'] as const
 
 export type CityAssetId =
   | (typeof CITY_CORE_IDS)[number]

@@ -11,6 +11,8 @@ import {
   type DistrictId,
 } from './worldgen.ts'
 import {
+  BEAM_FRAG,
+  BEAM_VERT,
   PARTICLE_FRAG,
   PARTICLE_VERT,
   SEABED_FRAG,
@@ -94,6 +96,7 @@ export class World {
   private skyMat: THREE.ShaderMaterial
   private water: THREE.Mesh
   private plankton: THREE.Points
+  private siltPuffs: THREE.Points
   private shafts: THREE.Mesh[] = []
   private instanceBatches: ChunkedInstances[] = []
   private instancePlacements = new Map<Cc0ModelId, Placement[]>()
@@ -121,7 +124,7 @@ export class World {
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.02
+    this.renderer.toneMappingExposure = 1.18
     this.renderer.shadowMap.enabled = false
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
@@ -162,6 +165,7 @@ export class World {
     this.water = this.buildWater()
     this.buildShafts()
     this.plankton = this.buildPlankton()
+    this.siltPuffs = this.buildSiltPuffs()
     this.placeBase()
     this.beam = this.makeBeam()
     this.palaceSeal = this.makeSeal(0x3a6a58)
@@ -233,7 +237,7 @@ export class World {
   updateTitleCamera(time: number): void {
     const y = this.sampleHeight(6, 28) + 5.6
     this.camera.position.set(8 + Math.sin(time * 0.12) * 2.2, y, 30 + Math.cos(time * 0.1) * 1.6)
-    this.camera.lookAt(0, this.sampleHeight(0, 16) + 6.8, 14)
+    this.camera.lookAt(0, this.sampleHeight(0, 16) + 9.2, 14)
   }
 
   updateAtmosphere(dt: number, camY: number, x: number, z: number): void {
@@ -298,6 +302,7 @@ export class World {
     lampOn: boolean
     underwater: boolean
     lowAir: boolean
+    brushing?: boolean
   }): void {
     this.viewmodel.update(opts.dt, {
       moving: opts.moving,
@@ -305,6 +310,7 @@ export class World {
       lampOn: opts.lampOn,
       visible: true,
       time: opts.time,
+      brushing: opts.brushing,
     })
     this.lantern.intensity = opts.lampOn ? 5.2 : 0
     this.post.update({
@@ -320,7 +326,7 @@ export class World {
   render(): void {
     const cam = this.camera.position
     for (const prop of this.props) {
-      prop.visible = prop.position.distanceTo(cam) < 40
+      prop.visible = prop.position.distanceTo(cam) < 36
     }
     this.renderer.info.autoReset = false
     this.renderer.info.reset()
@@ -352,9 +358,34 @@ export class World {
 
   setBeamVisible(on: boolean, hit: boolean): void {
     this.beam.visible = on
-    const mat = this.beam.material as THREE.MeshBasicMaterial
-    mat.color.set(hit ? 0xffe08a : 0x88c8d8)
-    mat.opacity = hit ? 0.85 : 0.35
+    const mat = this.beam.material as THREE.ShaderMaterial
+    mat.uniforms.uOpacity.value = hit ? 0.95 : 0.4
+    if (this.mirrors.length >= 1) {
+      const a = this.mirrors[0].position
+      const b = this.palaceSeal.position
+      const mid = a.clone().lerp(b, 0.5)
+      this.beam.position.copy(mid)
+      this.beam.scale.set(1, 1, Math.max(0.2, a.distanceTo(b) / 12))
+      this.beam.lookAt(b)
+      this.beam.rotateX(Math.PI / 2)
+    }
+  }
+
+  pickPuzzle(origin: THREE.Vector3, dir: THREE.Vector3): { kind: 'gate' | 'bell' | 'mirror'; index: number } | null {
+    const ray = new THREE.Raycaster(origin, dir, 0.1, 12)
+    const targets = [...this.gateRings, ...this.bells, ...this.mirrors]
+    const hits = ray.intersectObjects(targets, true)
+    if (!hits.length) return null
+    let obj: THREE.Object3D | null = hits[0].object
+    while (obj && !obj.userData.puzzle) obj = obj.parent
+    if (!obj?.userData.puzzle) return null
+    return { kind: obj.userData.puzzle, index: obj.userData.index ?? 0 }
+  }
+
+  swingBell(index: number, time: number): void {
+    const bell = this.bells[index]
+    if (!bell) return
+    bell.rotation.z = Math.sin(time * 18) * 0.18
   }
 
   setSeals(palaceOpen: boolean, tombOpen: boolean): void {
@@ -365,19 +396,29 @@ export class World {
   showRestorePieces(turns: Record<string, number>): void {
     this.restoreRoot.clear()
     this.restorePieces = []
-    const ids = ['fragment_ding', 'fragment_vase', 'fragment_bi']
+    const ids = ['fragment_ding', 'fragment_ding_b', 'fragment_ding_c', 'fragment_vase', 'fragment_bi']
     ids.forEach((id, i) => {
       const piece = this.city.clone(id)
       if (!piece) return
-      piece.position.set(-1.15 + i * 0.55, -0.15, -1.7)
+      piece.position.set(-0.95 + (i % 3) * 0.38, -0.28 + Math.floor(i / 3) * 0.28, -1.15)
       piece.rotation.y = ((turns[id] ?? 40) * Math.PI) / 180
-      piece.scale.setScalar(2.2)
+      piece.rotation.x = 0.45
+      piece.scale.setScalar(0.42)
+      const snapped = Math.abs((((turns[id] ?? 40) % 360) + 360) % 360) < 14
+      if (snapped) {
+        const glow = new THREE.Mesh(
+          new THREE.TorusGeometry(0.22, 0.012, 6, 18),
+          new THREE.MeshBasicMaterial({ color: 0xe0b040 }),
+        )
+        glow.rotation.x = Math.PI / 2
+        piece.add(glow)
+      }
       this.restoreRoot.add(piece)
       this.restorePieces.push(piece)
     })
     this.restoreRoot.visible = true
     this.camera.add(this.restoreRoot)
-    this.restoreRoot.position.set(0, -0.15, 0)
+    this.restoreRoot.position.set(-0.15, -0.05, 0)
     this.restoreRoot.quaternion.identity()
   }
 
@@ -513,7 +554,9 @@ export class World {
     })
     for (let i = 0; i < this.quality.godRays; i++) {
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 2.4, 22, 8, 1, true), mat)
-      shaft.position.set(randRange(-18, 18), -8, randRange(-10, 30))
+      const palace = i < 3
+      shaft.position.set(palace ? -1.6 + i * 1.6 : randRange(-18, 18), palace ? this.sampleHeight(0, -66) + 4.2 : -8, palace ? -66 : randRange(-10, 30))
+      if (palace) shaft.scale.set(0.7, 0.45, 0.7)
       this.shafts.push(shaft)
       this.scene.add(shaft)
     }
@@ -564,6 +607,28 @@ export class World {
     return points
   }
 
+  private buildSiltPuffs(): THREE.Points {
+    const points = this.makePoints(48, this.textures.plankton, 0xc8b48a, 0.0, (i, pos, sizes, phases) => {
+      pos[i * 3] = 0
+      pos[i * 3 + 1] = -40
+      pos[i * 3 + 2] = 0
+      sizes[i] = 0.04 + (i % 5) * 0.01
+      phases[i] = i
+    })
+    this.scene.add(points)
+    return points
+  }
+
+  puffSilt(x: number, y: number, z: number): void {
+    const pos = this.siltPuffs.geometry.getAttribute('position') as THREE.BufferAttribute
+    for (let i = 0; i < pos.count; i++) {
+      pos.setXYZ(i, x + randRange(-0.25, 0.25), y + randRange(-0.1, 0.3), z + randRange(-0.25, 0.25))
+    }
+    pos.needsUpdate = true
+    const mat = this.siltPuffs.material as THREE.ShaderMaterial
+    mat.uniforms.uOpacity.value = 0.55
+  }
+
   private placeClone(id: string, x: number, z: number, yaw = 0, scale = 1, yOff = 0): THREE.Group | null {
     const node = this.city.clone(id)
     if (!node) return null
@@ -575,7 +640,9 @@ export class World {
     this.props.push(node)
     node.updateMatrixWorld(true)
     const box = new THREE.Box3().setFromObject(node)
-    if (box.max.y - box.min.y > 1.4) this.colliders.push(box)
+    if (id !== 'palace_hall' && id !== 'hall_xieshan' && id !== 'hall_wudian' && box.max.y - box.min.y > 1.4) {
+      this.colliders.push(box)
+    }
     return node
   }
 
@@ -624,19 +691,21 @@ export class World {
   }
 
   private placeGate(): void {
-    this.placeClone('paifang', 0, 16, 0, 1.15)
+    this.placeClone('paifang', 0, 16, Math.PI, 1.15)
     this.placeClone('city_wall', -12, 12, 0.08, 1)
     this.placeClone('city_wall', 12, 12, -0.08, 1)
     this.placeClone('stone_lion', -5.4, 11.2, 0.2, 1.15)
     this.placeClone('stone_lion', 5.4, 11.2, -0.2, 1.15)
-    this.placeClone('stele', 0, 13.4, 0, 1)
-    this.placeClone('hall_xieshan', -16, 6, 0.4, 0.85)
+    this.placeClone('stele', 0, 13.4, Math.PI, 1)
+    this.placeClone('hall_xieshan', -16, 6, Math.PI + 0.15, 0.85)
     this.addSilt('gate-stele', 0, 13.4)
     this.addSilt('lion-base', -5.4, 11.2, 1.1, 0.8)
     for (let i = 0; i < 3; i++) {
       const ring = this.city.clone('bagua_ring') ?? new THREE.Group()
-      ring.position.set(0, this.sampleHeight(0, 8) + 2.2, 8.2 - i * 0.08)
-      ring.scale.setScalar(1.15 - i * 0.18)
+      ring.position.set(-2.2 + i * 2.2, this.sampleHeight(-2.2 + i * 2.2, 8.4) + 2.15, 8.4)
+      ring.scale.setScalar(1.05)
+      ring.userData.puzzle = 'gate'
+      ring.userData.index = i
       this.scene.add(ring)
       this.gateRings.push(ring)
     }
@@ -646,9 +715,9 @@ export class World {
 
   private placeMarket(): void {
     this.placeClone('stone_bridge', 0, -26, 0, 1.05)
-    this.placeClone('hall_xieshan', -12, -18, 0.3, 0.9)
-    this.placeClone('hall_xieshan', 12, -20, -0.25, 0.88)
-    this.placeClone('stele', -8, -16, 0.1, 0.95)
+    this.placeClone('hall_xieshan', -12, -18, Math.PI + 0.08, 0.9)
+    this.placeClone('hall_xieshan', 12, -20, Math.PI - 0.12, 0.88)
+    this.placeClone('stele', -8, -16, Math.PI, 0.95)
     this.placeClone('stele', 4, -28.6, 0, 0.9)
     this.addSilt('market-wall', -8, -16)
     this.addSilt('bridge-rail', 4, -28.6)
@@ -658,19 +727,21 @@ export class World {
   }
 
   private placePalace(): void {
-    this.placeClone('palace_gate', 0, -52, 0, 1.05)
-    this.placeClone('hall_wudian', 0, -66, 0, 1.05)
+    this.placeClone('palace_gate', 0, -52, Math.PI, 1.05)
+    this.placeClone('palace_hall', 0, -66, Math.PI, 1.0)
     this.placeClone('stele', 0, -54.5, 0, 1)
     this.placeClone('ding', 6.2, -68, 0.3, 1)
     this.addSilt('palace-screen', 0, -54.5)
     this.addSilt('palace-ding', 6.2, -68, 1.2, 1.1)
     for (let i = 0; i < 3; i++) {
       const mirror = this.city.clone('bronze_mirror') ?? new THREE.Group()
-      mirror.position.set(-4 + i * 4, this.sampleHeight(-4 + i * 4, -60) + 1.3, -60)
+      mirror.position.set(-3.2 + i * 3.2, this.sampleHeight(-3.2 + i * 3.2, -63.5) + 1.45, -63.5)
+      mirror.userData.puzzle = 'mirror'
+      mirror.userData.index = i
       this.scene.add(mirror)
       this.mirrors.push(mirror)
     }
-    this.palaceSeal.position.set(0, this.sampleHeight(0, -72) + 2.1, -72)
+    this.palaceSeal.position.set(0, this.sampleHeight(0, -69.4) + 1.55, -69.4)
     this.scene.add(this.palaceSeal)
     this.beam.position.set(-6, this.sampleHeight(-6, -60) + 1.6, -60)
     this.scene.add(this.beam)
@@ -691,6 +762,8 @@ export class World {
     for (let i = 0; i < 5; i++) {
       const bell = this.city.clone('bronze_bell') ?? new THREE.Group()
       bell.position.set(25.2 + i * 1.35, this.sampleHeight(25.2 + i * 1.35, -42) + 2.4, -41.2)
+      bell.userData.puzzle = 'bell'
+      bell.userData.index = i
       this.scene.add(bell)
       this.bells.push(bell)
     }
@@ -844,8 +917,19 @@ export class World {
 
   private makeBeam(): THREE.Mesh {
     const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.04, 0.04, 12, 8),
-      new THREE.MeshBasicMaterial({ color: 0x88c8d8, transparent: true, opacity: 0.35 }),
+      new THREE.CylinderGeometry(0.07, 0.12, 12, 10, 1, true),
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uOpacity: { value: 0.9 },
+          uTime: this.uniforms.time,
+        },
+        vertexShader: BEAM_VERT,
+        fragmentShader: BEAM_FRAG,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      }),
     )
     mesh.rotation.x = Math.PI / 2
     mesh.visible = false
