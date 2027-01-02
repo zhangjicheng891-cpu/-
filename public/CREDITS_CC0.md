@@ -1,4 +1,4 @@
-# CC0 素材致谢（《深蓝漂流》v12 · 澜城考古）
+# CC0 素材致谢（《深蓝漂流》v13 · 澜城考古）
 
 本文件记录仍在使用的 **CC0-1.0 / Public Domain** 模型与贴图，以及本版本新增的项目内程序化资产。未从互联网另行下载未核验模型。许可证统一为 [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)。Poly Haven 贴图同时适用 [Poly Haven license](https://polyhaven.com/license)。
 
@@ -37,6 +37,6 @@ v12 已从发行包移除淡水锦鲤与金鱼。东海氛围改用缩小的 `ba
 - `bagua_ring.glb`、`bronze_mirror.glb`、`celadon_vase.glb`、`jade_bi.glb`
 - `fragment_ding.glb`、`fragment_ding_b.glb`、`fragment_ding_c.glb`、`fragment_vase.glb`、`fragment_vase_b.glb`、`fragment_vase_c.glb`、`fragment_bi.glb`、`fragment_bi_b.glb`
 - `restoration_table.glb`、`museum_shelf.glb`、`brush_tool.glb`、`compass_tool.glb`、`rubbing_kit.glb`、`roof_tile.glb`
-- `silver_fish.glb`、`jellyfish.glb`、`crab.glb`、`sea_star.glb`、`barnacle.glb`、`reef_shark.glb`
+- `silver_fish.glb`、`jellyfish.glb`、`crab.glb`、`sea_star.glb`、`barnacle.glb`、`reef_shark.glb`、`skyline.glb`
 
 旧版救生舱、扫描枪、制造台等英雄模型不再进入运行时装载清单。

@@ -97,11 +97,15 @@ void main() {
   float stars = step(0.996, fract(sin(dot(vDir.xz, vec2(12.9898, 78.233))) * 43758.5453));
   col += vec3(stars) * uNight * step(0.05, vDir.y);
   col *= mix(1.0, 0.18, uNight);
-  vec3 under = mix(uFogColor, uFogColor * 1.04, clamp(vDir.y * 0.45 + 0.04, 0.0, 1.0));
-  float lookUp = smoothstep(0.28, 0.82, vDir.y);
-  float horizonBand = 1.0 - smoothstep(0.0, 0.42, abs(vDir.y));
+  vec3 deep = uFogColor * 0.62;
+  vec3 under = mix(deep, uFogColor * 1.12, clamp(vDir.y * 0.72 + 0.18, 0.0, 1.0));
+  float lookUp = smoothstep(0.18, 0.78, vDir.y);
+  float horizonBand = 1.0 - smoothstep(0.0, 0.38, abs(vDir.y));
   col = mix(col, under, uUnderwater);
-  col = mix(col, uFogColor, uUnderwater * max(1.0 - lookUp, horizonBand));
+  col = mix(col, mix(uFogColor, deep, 0.35), uUnderwater * (1.0 - lookUp) * 0.55);
+  float skyLift = smoothstep(-0.15, 0.72, vDir.y);
+  col = mix(col, mix(deep, uFogColor * 1.18, skyLift), uUnderwater * 0.28);
+  col = mix(col, uFogColor, uUnderwater * horizonBand * 0.36);
   gl_FragColor = vec4(col, 1.0);
 }
 `
@@ -314,14 +318,17 @@ void main() {
   col *= mix(1.0, 0.38, uNight);
 
   float dist = length(vWorld - cameraPosition);
-  float fog = 1.0 - exp(-uFogDensity * dist * 1.55);
-  fog = max(fog, smoothstep(18.0, 52.0, dist) * 0.85);
-  float horizon = 1.0 - smoothstep(0.0, 0.72, abs(normalize(vWorld - cameraPosition).y));
-  fog = max(fog, horizon * smoothstep(8.0, 28.0, dist) * 0.72);
-  float heightFade = smoothstep(-22.0, -0.4, vWorld.y) * smoothstep(12.0, 36.0, dist);
-  fog = max(fog, heightFade * 0.8);
-  float edge = smoothstep(42.0, 78.0, max(abs(vWorld.x), abs(vWorld.z)));
-  fog = max(fog, edge);
+  float fog = 1.0 - exp(-uFogDensity * dist * 0.26);
+  fog = max(fog, smoothstep(130.0, 190.0, dist) * 0.16);
+  float horizon = 1.0 - smoothstep(0.0, 0.55, abs(normalize(vWorld - cameraPosition).y));
+  fog = max(fog, horizon * smoothstep(96.0, 160.0, dist) * 0.10);
+  float heightFade = smoothstep(-8.0, 10.0, vWorld.y) * smoothstep(48.0, 110.0, dist);
+  fog = max(fog, heightFade * 0.12);
+  fog = max(fog, smoothstep(2.0, 14.0, vWorld.y) * smoothstep(52.0, 96.0, dist) * 0.08);
+  float nearClear = 1.0 - smoothstep(22.0, 54.0, dist);
+  fog *= mix(1.0, 0.78, nearClear);
+  float edge = smoothstep(120.0, 175.0, max(abs(vWorld.x), abs(vWorld.z)));
+  fog = max(fog, edge * 0.55);
   col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
   gl_FragColor = vec4(col, 1.0);
 }
@@ -418,7 +425,7 @@ void main() {
   float flicker = 0.68 + 0.32 * n;
   float view = abs(dot(normalize(vNormalW), normalize(cameraPosition - vWorld)));
   float n2 = sin(vWorld.x * 0.73 - uTime * 0.8) * sin(vWorld.z * 0.61 + uTime * 0.5);
-  float a = edge * fade * 0.22 * flicker * dust * (0.5 + 0.5 * n2) * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
+  float a = edge * fade * 0.78 * flicker * dust * (0.5 + 0.5 * n2) * (0.25 + 0.75 * view) * (1.0 - uNight * 0.75);
   float dist = length(vWorld - cameraPosition);
   a *= exp(-uFogDensity * dist * 0.35);
   vec3 col = mix(vec3(0.78, 0.94, 1.0), uFogColor, 0.18);

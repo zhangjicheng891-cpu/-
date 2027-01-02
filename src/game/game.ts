@@ -693,16 +693,16 @@ export class Game {
 
   private syncRestore3D(): void {
     const turns: Record<string, number> = {
-      fragment_ding: this.restoreTurns.get('ding-a') ?? 40,
-      'fragment_ding-x': this.restoreTurns.get('ding-a-x') ?? 18,
-      fragment_ding_b: this.restoreTurns.get('ding-b') ?? 40,
-      'fragment_ding_b-x': this.restoreTurns.get('ding-b-x') ?? 18,
-      fragment_ding_c: this.restoreTurns.get('ding-c') ?? 40,
-      'fragment_ding_c-x': this.restoreTurns.get('ding-c-x') ?? 18,
+      fragment_ding: this.restoreTurns.get('ding-a') ?? 18,
+      'fragment_ding-x': this.restoreTurns.get('ding-a-x') ?? 8,
+      fragment_ding_b: this.restoreTurns.get('ding-b') ?? 24,
+      'fragment_ding_b-x': this.restoreTurns.get('ding-b-x') ?? 10,
+      fragment_ding_c: this.restoreTurns.get('ding-c') ?? 16,
+      'fragment_ding_c-x': this.restoreTurns.get('ding-c-x') ?? 12,
       fragment_vase: this.restoreTurns.get('vase-a') ?? 40,
       'fragment_vase-x': this.restoreTurns.get('vase-a-x') ?? 18,
-      fragment_bi: this.restoreTurns.get('bi-a') ?? 40,
-      'fragment_bi-x': this.restoreTurns.get('bi-a-x') ?? 18,
+      fragment_bi: this.restoreTurns.get('bi-a') ?? 12,
+      'fragment_bi-x': this.restoreTurns.get('bi-a-x') ?? 8,
     }
     this.world.showRestorePieces(turns, this.save.restored.includes('ding'))
   }
@@ -1152,6 +1152,8 @@ export class Game {
     this.hud.showPlay()
     this.player.onDeck = false
     this.shotLock = true
+    this.world.shotFreeze = true
+    this.world.viewmodel.setCloseup(name.startsWith('tool-'))
     this.forceTouchPublic(name === 'mobile')
     this.world.hideRestorePieces()
     const h = (x: number, z: number) => this.world.sampleHeight(x, z)
@@ -1166,6 +1168,8 @@ export class Game {
       this.mode = 'title'
       this.hud.showTitle()
       this.shotLock = false
+      this.world.shotFreeze = false
+      this.world.viewmodel.setCloseup(false)
       return
     }
     if (name === 'intro') {
@@ -1174,18 +1178,19 @@ export class Game {
       this.renderIntro()
       this.hud.showIntro()
       this.shotLock = false
+      this.world.shotFreeze = false
+      this.world.viewmodel.setCloseup(false)
       return
     }
     if (name === 'gate') {
       this.tool = 'compass'
-      this.player.pos.set(0.15, h(0.15, 21.2) + 3.15, 21.2)
-      lookAt(0, h(0, 16) + 4.7, 16)
-      this.player.pitch += 0.08
+      this.player.pos.set(0.2, h(0.2, 24.8) + 2.15, 24.8)
+      lookAt(0.1, h(0.1, 2.0) + 5.8, 2.0)
     }
     if (name === 'market') {
       this.tool = 'brush'
-      this.player.pos.set(-7.1, h(-7.1, -13.8) + 2.05, -13.8)
-      lookAt(-8, h(-8, -16) + 1.65, -16)
+      this.player.pos.set(-6.4, h(-6.4, -13.2) + 1.95, -13.2)
+      lookAt(-7.6, h(-7.6, -15.6) + 1.55, -15.6)
     } else if (name === 'journal') {
       this.tool = 'compass'
       this.brushAllPublic()
@@ -1214,10 +1219,10 @@ export class Game {
       this.lampOn = false
       this.save.puzzles.mirrorsSolved = true
       this.world.setMirrors([0, 0.55, -0.35])
-      this.world.setBeamVisible(true, true)
-      this.player.pos.set(0.15, h(0.15, -63.6) + 2.05, -63.6)
-      lookAt(0, h(0, -69.2) + 2.05, -69.2)
-      this.player.pitch += 0.06
+      this.world.setBeamVisible(false, false)
+      // Stand in the central aisle, clear of the column grid at x=±1.4 and z=-63.2/-66.
+      this.player.pos.set(0.0, h(0.0, -64.35) + 1.72, -64.35)
+      lookAt(0.0, h(0.0, -69.1) + 2.55, -69.1)
     } else if (name === 'hall') {
       this.tool = 'compass'
       this.player.pos.set(-7.4, h(-7.4, -12.2) + 2.85, -12.2)
@@ -1236,13 +1241,34 @@ export class Game {
       }
     } else if (name === 'fauna') {
       this.tool = 'compass'
-      this.player.pos.set(-3.6, h(-3.6, -13.2) + 1.85, -13.2)
-      lookAt(-4.2, h(-4.2, -16.2) + 2.05, -16.2)
+      this.player.pos.set(5.6, h(5.6, -13.4) + 2.35, -13.4)
+      lookAt(3.4, h(3.4, -17.4) + 2.55, -17.4)
     } else if (name === 'mobile') {
       this.tool = 'compass'
-      this.player.pos.set(2.2, h(2.2, 23.4) + 3.3, 23.4)
-      lookAt(0, h(0, 16) + 5.2, 16)
-      this.player.pitch += 0.12
+      this.player.pos.set(0.3, h(0.3, 24.4) + 2.15, 24.4)
+      lookAt(0, h(0, 2) + 5.6, 2)
+    } else if (name === 'tool-compass' || name === 'tool-brush' || name === 'tool-rubbing' || name === 'tool-lantern') {
+      this.tool = name.slice(5) as typeof this.tool
+      this.lampOn = name === 'tool-lantern'
+      this.player.pos.set(3.2, h(3.2, -8.4) + 2.25, -8.4)
+      lookAt(3.2, h(3.2, -16.0) + 2.15, -16.0)
+    } else if (name === 'hall-ext') {
+      this.tool = 'compass'
+      // Stand in front of the hall so the platform, columns, lattice, and roof read together.
+      this.player.pos.set(-11.2, h(-11.2, -6.2) + 2.85, -6.2)
+      lookAt(-12.0, h(-12.0, -17.6) + 3.7, -17.6)
+    } else if (name === 'belltower-ext') {
+      this.tool = 'compass'
+      this.player.pos.set(13.6, h(13.6, -26.8) + 3.15, -26.8)
+      lookAt(27.2, h(27.2, -41.2) + 6.6, -41.2)
+    } else if (name === 'pagoda-ext') {
+      this.tool = 'compass'
+      this.player.pos.set(53.6, h(53.6, -18.4) + 2.15, -18.4)
+      lookAt(34.0, h(34.0, -36.0) + 8.8, -36.0)
+    } else if (name === 'palace-ext') {
+      this.tool = 'compass'
+      this.player.pos.set(12.4, h(12.4, -53.6) + 2.65, -53.6)
+      lookAt(0.2, h(0.2, -65.4) + 4.15, -65.4)
     }
     this.player.vel.set(0, 0, 0)
   }

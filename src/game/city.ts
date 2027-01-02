@@ -31,7 +31,7 @@ export const CITY_CORE_IDS = [
   'reef_shark',
 ] as const
 
-export const CITY_GATE_IDS = ['paifang', 'city_wall', 'stone_lion', 'stele', 'bagua_ring', 'hall_xieshan'] as const
+export const CITY_GATE_IDS = ['paifang', 'city_wall', 'stone_lion', 'stele', 'bagua_ring', 'hall_xieshan', 'skyline'] as const
 export const CITY_MARKET_IDS = ['stone_bridge', 'hall_xieshan', 'stele', 'roof_tile', 'celadon_vase', 'fragment_vase', 'fragment_vase_b', 'fragment_vase_c'] as const
 export const CITY_PALACE_IDS = ['palace_gate', 'palace_hall', 'bronze_mirror', 'ding', 'fragment_ding', 'fragment_ding_b', 'fragment_ding_c', 'stele'] as const
 export const CITY_TOWER_IDS = ['pagoda', 'bell_tower', 'bronze_bell', 'bell_rack', 'mallet', 'stele'] as const
@@ -137,7 +137,7 @@ function fixTextureColorSpace(mat: THREE.MeshStandardMaterial): void {
 }
 
 function enhance(root: THREE.Object3D): void {
-  mergeByMaterial(root)
+  if (root.name !== 'silver_fish' && root.name !== 'diver_glove') mergeByMaterial(root)
   root.traverse((node) => {
     const mesh = node as THREE.Mesh
     if (!mesh.isMesh) return
@@ -153,7 +153,7 @@ function enhance(root: THREE.Object3D): void {
       std.side = thin ? THREE.DoubleSide : THREE.FrontSide
       if (/lantern|paper/i.test(`${std.name} ${mesh.name}`)) {
         std.emissive = std.emissive ?? new THREE.Color(0xffb060)
-        std.emissiveIntensity = Math.min(Math.max(std.emissiveIntensity, 0.45), 0.7)
+        std.emissiveIntensity = Math.min(Math.max(std.emissiveIntensity, 0.28), 0.48)
       }
       if (/mirrorface|citymirror/i.test(`${std.name} ${mesh.name}`)) {
         std.metalness = 1
@@ -162,8 +162,12 @@ function enhance(root: THREE.Object3D): void {
         std.color = new THREE.Color(0xc4a46a)
       }
       if (/citytile/i.test(`${std.name}`)) {
-        std.normalScale = new THREE.Vector2(0.72, 0.72)
-        std.color = new THREE.Color(0x8a9a86)
+        std.normalScale = new THREE.Vector2(0.55, 0.55)
+        std.color = new THREE.Color(0xe7f2dc)
+        std.roughness = Math.max(std.roughness ?? 0.55, 0.78)
+        std.metalness = 0.01
+        std.emissive = new THREE.Color(0x3d5a46)
+        std.emissiveIntensity = 0.34
       }
       if (/citylacquer/i.test(`${std.name}`)) {
         std.color = new THREE.Color(0xa56a52)
@@ -171,7 +175,7 @@ function enhance(root: THREE.Object3D): void {
         std.metalness = 0.02
       }
       if (/citywood/i.test(`${std.name}`)) {
-        std.color = new THREE.Color(0x8a5a38)
+        std.color = new THREE.Color(0xa56a40)
         std.roughness = 0.68
       }
       if (/citystone/i.test(`${std.name}`)) {
@@ -186,15 +190,51 @@ function enhance(root: THREE.Object3D): void {
         std.metalness = 0.04
       }
       if (/citysoffit/i.test(`${std.name}`)) {
-        std.color = new THREE.Color(0xc4a882)
-        std.roughness = 0.62
+        std.color = new THREE.Color(0x8a6844)
+        std.roughness = 0.7
       }
       if (/cityjade/i.test(`${std.name}`)) {
-        std.color = new THREE.Color(0x7dbe96)
-        std.roughness = 0.22
+        std.map = null
+        std.normalMap = null
+        std.roughnessMap = null
+        std.color = new THREE.Color(0x6aaf86)
+        std.roughness = 0.24
         std.metalness = 0.02
-        std.transparent = true
-        std.opacity = 0.92
+        std.transparent = false
+        std.opacity = 1
+      }
+      if (/cityfracture/i.test(`${std.name}`)) {
+        std.color = new THREE.Color(0xc8b898)
+        std.roughness = 0.72
+        std.metalness = 0.06
+      }
+      if (/citybristle/i.test(`${std.name}`)) {
+        std.color = new THREE.Color(0xb7ae96)
+        std.roughness = 1
+        std.metalness = 0
+        std.emissive = new THREE.Color(0x000000)
+        std.emissiveIntensity = 0
+      }
+      if (/citysilt/i.test(`${std.name}`)) {
+        std.color = new THREE.Color(0x1a1610)
+        std.roughness = 0.98
+      }
+      if (/citysilverfish/i.test(`${std.name}`)) {
+        std.vertexColors = true
+        std.color = new THREE.Color(0xffffff)
+        std.metalness = 0.38
+        std.roughness = 0.3
+      }
+      if (/citythrone/i.test(`${std.name}`)) {
+        std.map = null
+        std.color = new THREE.Color(0x4a241c)
+        std.roughness = 0.58
+        std.metalness = 0.06
+      }
+      if (/cityskyline/i.test(`${std.name}`)) {
+        std.color = new THREE.Color(0x1c333c)
+        std.roughness = 0.96
+        std.fog = true
       }
       if (root.name === 'research_junk') {
         if (/lacquer/i.test(std.name)) std.color = new THREE.Color(0x5a241c)

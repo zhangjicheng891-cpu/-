@@ -21,7 +21,7 @@ export const DISTRICT_NAME: Record<DistrictId, string> = {
 
 export const DISTRICT_FOG: Record<DistrictId, { color: string; density: number }> = {
   base: { color: '#b89a62', density: 0.0076 },
-  gate: { color: '#b49658', density: 0.007 },
+  gate: { color: '#7f9278', density: 0.0034 },
   market: { color: '#3d6a5e', density: 0.0084 },
   palace: { color: '#243848', density: 0.008 },
   tower: { color: '#2a4450', density: 0.008 },

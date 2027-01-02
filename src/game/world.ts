@@ -105,7 +105,10 @@ export class World {
   private instanceBatches: ChunkedInstances[] = []
   private floraReady = false
   private instancePlacements = new Map<Cc0ModelId, Placement[]>()
-  private schools: { meshes: THREE.InstancedMesh[]; homes: { a: number; home: THREE.Vector3; scale: number }[] }[] = []
+  private schools: {
+    meshes: THREE.InstancedMesh[]
+    fish: { pos: THREE.Vector3; vel: THREE.Vector3; home: THREE.Vector3; scale: number; phase: number }[]
+  }[] = []
   private schoolDummy = new THREE.Object3D()
   private jellies: THREE.Group[] = []
   private manta: THREE.Group | null = null
@@ -149,7 +152,7 @@ export class World {
       underwater: { value: 1 },
     }
 
-    this.scene.fog = new THREE.FogExp2(0xb8924e, 0.0074)
+    this.scene.fog = new THREE.FogExp2(0xb8924e, 0.0062)
     this.scene.background = new THREE.Color('#b8924e')
     this.scene.add(this.hemi, this.ambient, this.sun, this.sun.target)
     this.camera.add(this.fill)
@@ -282,8 +285,8 @@ export class World {
     const depth = Math.max(0, -camY)
     const fog = new THREE.Color(palette.color)
     fog.lerp(new THREE.Color('#0a1820'), Math.min(0.28, depth * 0.01) + night * 0.28)
-    const heightFog = THREE.MathUtils.clamp(0.72 + depth * 0.018, 0.72, 1.18)
-    const density = (palette.density + depth * 0.00012) * heightFog
+    const heightFog = THREE.MathUtils.clamp(0.62 + depth * 0.016, 0.62, 1.08)
+    const density = (palette.density * 0.32 + depth * 0.00003) * heightFog
     const underwater = camY < 0.15
     this.uniforms.underwater.value = underwater ? 1 : 0
     this.skyMat.uniforms.uUnderwater.value = underwater ? 1 : 0
@@ -321,14 +324,28 @@ export class World {
     }
     for (let i = 0; i < this.sharks.length; i++) {
       const shark = this.sharks[i]
+      if (this.shotFreeze) {
+        const sx = i === 0 ? 1.4 : 8.6
+        const sz = -18.6 - i * 1.2
+        shark.position.set(sx, this.sampleHeight(sx, sz) + 3.35 + i * 0.2, sz)
+        shark.rotation.y = i === 0 ? 1.15 : -0.95
+        continue
+      }
       const a = time * 0.08 + i * 2.1
-      shark.position.set(Math.cos(a) * (26 + i * 4), 5.2 + i * 0.4, -24 + Math.sin(a) * 18)
+      const sx = Math.cos(a) * (22 + i * 3)
+      const sz = -20 + Math.sin(a) * 14
+      shark.position.set(sx, this.sampleHeight(sx, sz) + 4.2 + i * 0.35, sz)
       shark.rotation.y = a + Math.PI * 0.5
     }
     if (this.manta && !this.shotFreeze) {
       const a = time * 0.12
-      this.manta.position.set(Math.cos(a) * 28, 6.8, -10 + Math.sin(a) * 18)
+      const mx = Math.cos(a) * 22
+      const mz = -8 + Math.sin(a) * 14
+      this.manta.position.set(mx, this.sampleHeight(mx, mz) + 5.2, mz)
       faceMinusZ(this.manta, new THREE.Vector3(this.manta.position.x + Math.sin(a), this.manta.position.y, this.manta.position.z + Math.cos(a)))
+    } else if (this.manta && this.shotFreeze) {
+      this.manta.position.set(-2.4, this.sampleHeight(-2.4, -27.5) + 6.6, -27.5)
+      faceMinusZ(this.manta, new THREE.Vector3(1.2, this.sampleHeight(1.2, -28.6) + 6.2, -28.6))
     }
     void dt
   }
@@ -366,13 +383,16 @@ export class World {
 
   render(): void {
     const cam = this.camera.position
-    const smallCull = this.camera.aspect > 1.7 ? 20 : 22
+    const smallCull = this.camera.aspect > 1.7 ? 10 : 18
     this.camera.updateMatrixWorld()
     this.propFrustum.setFromProjectionMatrix(
       this.propProj.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse),
     )
+    const closeup = this.viewmodel.closeupActive
+    for (const batch of this.instanceBatches) batch.group.visible = !closeup
     for (const school of this.schools) {
-      const near = school.homes.some((home) => home.home.distanceTo(cam) < (this.camera.aspect > 1.7 ? 36 : 46))
+      const insidePalace = cam.z < -58 && cam.z > -74 && Math.abs(cam.x) < 9
+      const near = !closeup && !insidePalace && school.fish.some((f) => f.home.distanceTo(cam) < (this.camera.aspect > 1.7 ? 42 : 54))
       for (const mesh of school.meshes) mesh.visible = near
     }
     for (const prop of this.props) {
@@ -380,9 +400,33 @@ export class World {
         prop.visible = true
         continue
       }
+      if (prop.userData.skyline) {
+        const farBand = prop.position.z < -36
+        prop.visible = !closeup && cam.z > 2 && !(farBand && this.camera.aspect > 1.7)
+        continue
+      }
       const sphere = prop.userData.cullSphere as THREE.Sphere | undefined
       const radius = sphere?.radius ?? 1.2
-      const cull = radius > 3.2 ? (this.camera.aspect > 1.7 ? 42 : 40) : smallCull
+      const fauna = Boolean(prop.userData.fauna)
+      const insidePalace = cam.z < -58 && cam.z > -74 && Math.abs(cam.x) < 9
+      if (fauna && insidePalace) {
+        prop.visible = false
+        continue
+      }
+      if (closeup && (fauna || prop.position.distanceTo(cam) > 16)) {
+        prop.visible = false
+        continue
+      }
+      const gateView = cam.z > 14
+      if (gateView && radius > 3.2 && prop.position.distanceTo(cam) > 40) {
+        prop.visible = false
+        continue
+      }
+      if (cam.z > 12 && radius > 3.2 && prop.position.distanceTo(cam) > 68) {
+        prop.visible = false
+        continue
+      }
+      const cull = closeup ? 18 : fauna ? 42 : radius > 3.2 ? (gateView ? 36 : this.camera.aspect > 1.7 ? 46 : 52) : smallCull
       if (prop.position.distanceTo(cam) - radius >= cull) {
         prop.visible = false
         continue
@@ -501,8 +545,8 @@ export class World {
       piece.userData.restoreId = id
       piece.add(source)
       piece.position.set(-0.36 + (i % 3) * 0.34, 0.2 - Math.floor(i / 3) * 0.32, -0.96)
-      const yaw = ((turns[id] ?? 40) * Math.PI) / 180
-      const pitch = ((turns[`${id}-x`] ?? 18) * Math.PI) / 180
+      const yaw = ((turns[id] ?? 18) * Math.PI) / 180
+      const pitch = ((turns[`${id}-x`] ?? 62) * Math.PI) / 180
       piece.rotation.y = yaw
       piece.rotation.x = pitch
       piece.scale.setScalar(0.3 / maxDim)
@@ -525,12 +569,30 @@ export class World {
           if (std.isMeshStandardMaterial) {
             std.emissive = new THREE.Color(0x000000)
             std.emissiveIntensity = 0
-            std.color = new THREE.Color(id.includes('bi') ? 0x6fb892 : id.includes('vase') ? 0x7eae98 : 0x8aa888)
-            std.metalness = metal
-            std.roughness = id.includes('bi') ? 0.2 : id.includes('vase') ? 0.14 : 0.38
-            if (id.includes('bi')) {
-              std.transparent = true
-              std.opacity = 0.9
+            if (/fracture/i.test(std.name)) {
+              std.map = null
+              std.normalMap = null
+              std.color = new THREE.Color(0xc8b898)
+              std.metalness = 0.06
+              std.roughness = 0.72
+              std.transparent = false
+              std.opacity = 1
+            } else if (id.includes('bi') && !/fracture/i.test(std.name)) {
+              std.map = null
+              std.normalMap = null
+              std.roughnessMap = null
+              std.metalnessMap = null
+              std.color = new THREE.Color(0x1a6e42)
+              std.metalness = 0.04
+              std.roughness = 0.28
+              std.transparent = false
+              std.opacity = 1
+            } else {
+              std.color = new THREE.Color(id.includes('vase') ? 0x5e947c : id.includes('bi') ? 0x1a6e42 : 0x6e4a22)
+              std.metalness = id.includes('ding') ? 0.82 : metal
+              std.roughness = id.includes('vase') ? 0.18 : id.includes('bi') ? 0.24 : 0.32
+              std.transparent = false
+              std.opacity = 1
             }
           }
           std.needsUpdate = true
@@ -588,7 +650,7 @@ export class World {
     backdrop.position.set(-0.08, 0.04, -1.32)
     backdrop.renderOrder = 70
     this.restoreRoot.add(backdrop)
-    const key = new THREE.PointLight(0xffe6c8, 1.35, 3.4, 1.6)
+    const key = new THREE.PointLight(0xffe6c8, 0.92, 3.4, 1.6)
     key.position.set(0.22, 0.28, -0.38)
     this.restoreRoot.add(key)
     const fill = new THREE.PointLight(0xd8c8b0, 0.55, 3.0, 1.8)
@@ -746,11 +808,58 @@ export class World {
     for (let i = 0; i < this.quality.godRays; i++) {
       const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 2.4, 22, 8, 1, true), mat)
       const palace = i < 4
-      shaft.position.set(palace ? -1.8 + i * 1.2 : randRange(-18, 18), palace ? this.sampleHeight(0, -67.4) + 3.1 : -8, palace ? -67.6 : randRange(-10, 30))
-      if (palace) shaft.scale.set(0.42, 0.32, 0.42)
+      const gate = i >= 4 && i < 7
+      shaft.position.set(
+        palace ? -1.8 + i * 1.2 : gate ? -3.2 + (i - 4) * 3.2 : randRange(-18, 18),
+        palace ? this.sampleHeight(0, -67.4) + 3.1 : gate ? 5.2 : -8,
+        palace ? -67.6 : gate ? 10.5 - (i - 4) * 5.5 : randRange(-10, 30),
+      )
+      if (palace) shaft.scale.set(0.08, 0.06, 0.08)
+      if (gate) shaft.scale.set(3.15, 2.35, 3.15)
       this.shafts.push(shaft)
       this.scene.add(shaft)
     }
+    if (this.quality.godRays > 0) {
+      for (let i = 0; i < 2; i++) {
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 3.2, 24, 8, 1, true), mat)
+        shaft.position.set(-1.6 + i * 3.4, 6.4, 2 - i * 10)
+        shaft.scale.set(0.85, 1.05, 0.85)
+        this.shafts.push(shaft)
+        this.scene.add(shaft)
+      }
+    }
+  }
+
+  private placeSkyline(): void {
+    const node = this.city.clone('skyline')
+    if (!node) return
+    node.position.set(0, this.sampleHeight(0, -28) + 2.2, -26)
+    node.scale.setScalar(1.72)
+    node.traverse((child) => {
+      const mesh = child as THREE.Mesh
+      if (!mesh.isMesh) return
+      mesh.material = new THREE.MeshBasicMaterial({ color: 0x2c4a54, fog: true })
+      mesh.renderOrder = -2
+    })
+    const far = this.city.clone('skyline')
+    if (far) {
+      far.position.set(2.4, this.sampleHeight(2.4, -48) + 1.1, -46)
+      far.scale.setScalar(2.35)
+      far.traverse((child) => {
+        const mesh = child as THREE.Mesh
+        if (!mesh.isMesh) return
+        mesh.material = new THREE.MeshBasicMaterial({ color: 0x1c343c, fog: true })
+        mesh.renderOrder = -3
+      })
+      far.userData.skyline = true
+      far.userData.cullSphere = new THREE.Sphere(new THREE.Vector3(2.4, 8, -46), 62)
+      this.scene.add(far)
+      this.props.push(far)
+    }
+    node.userData.skyline = true
+    node.userData.cullSphere = new THREE.Sphere(new THREE.Vector3(0, 10, -26), 54)
+    this.scene.add(node)
+    this.props.push(node)
   }
 
   private makePoints(
@@ -898,6 +1007,7 @@ export class World {
     this.placeClone('stone_lion', 5.4, 11.2, -0.2, 1.15)
     this.placeClone('stele', 0, 13.4, Math.PI, 1)
     this.placeClone('hall_xieshan', -16, 6, Math.PI + 0.15, 0.85)
+    this.placeSkyline()
     this.addSilt('gate-stele', 0, 13.4)
     this.addSilt('lion-base', -5.4, 11.2, 1.1, 0.8)
     for (let i = 0; i < 3; i++) {
@@ -951,13 +1061,13 @@ export class World {
     this.addLantern(-5, -64, 3.8, 0xffc070)
     this.addLantern(5, -64, 3.8, 0xffc070)
     this.addLantern(0, -70, 4.4, 0xffa050)
-    const throneKey = new THREE.SpotLight(0xffd2a0, 3.4, 18, 0.38, 0.42, 1.05)
+    const throneKey = new THREE.SpotLight(0xe8c8a0, 1.45, 16, 0.42, 0.48, 1.2)
     throneKey.position.set(0.2, this.sampleHeight(0, -66) + 4.8, -63.6)
     throneKey.target.position.set(0, this.sampleHeight(0, -69.2) + 1.85, -69.2)
     this.scene.add(throneKey, throneKey.target)
     const eaveFill = new THREE.HemisphereLight(0xffe8cc, 0x7a6848, 0.48)
     this.scene.add(eaveFill)
-    const altarWarm = new THREE.PointLight(0xffc890, 1.7, 12, 1.6)
+    const altarWarm = new THREE.PointLight(0xffc890, 0.85, 12, 1.6)
     altarWarm.position.set(0.15, this.sampleHeight(0.15, -68.6) + 2.05, -68.6)
     this.scene.add(altarWarm)
     this.lanternLights.push(altarWarm)
@@ -1106,23 +1216,29 @@ export class World {
   }
 
   private buildFishSchools(): void {
-    this.instanceSchool(() => this.city.clone('silver_fish'), 18, -4, -16, 0.55)
-    this.instanceSchool(() => this.city.clone('silver_fish'), 14, 8, -22, 0.48)
-    this.instanceSchool(() => this.cc0?.clone('barramundi-fish') ?? null, 10, 2, -48, 0.16)
-    this.instanceSchool(() => this.city.clone('silver_fish'), 12, 0, -62, 0.5)
+    this.instanceSchool(() => this.city.clone('silver_fish'), 22, 3.2, -17.5, 0.62)
+    this.instanceSchool(() => this.city.clone('silver_fish'), 18, 6.4, -15.2, 0.56)
+    this.instanceSchool(() => this.city.clone('silver_fish'), 16, 4, 6, 0.50)
+    this.instanceSchool(() => this.city.clone('silver_fish'), 18, -2.4, -4.5, 0.48)
+    this.instanceSchool(() => this.city.clone('silver_fish'), 16, 2, -48, 0.66)
+    this.instanceSchool(() => this.city.clone('silver_fish'), 16, 0, -62, 0.60)
+    this.instanceSchool(() => this.city.clone('silver_fish'), 18, -1.2, 4.5, 0.58)
   }
 
   private mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
     const positions: number[] = []
     const normals: number[] = []
+    const colors: number[] = []
     for (const geo of geos) {
       const p = geo.getAttribute('position')
       const nrm = geo.getAttribute('normal')
+      const col = geo.getAttribute('color')
       const idx = geo.getIndex()
       const push = (vi: number) => {
         positions.push(p.getX(vi), p.getY(vi), p.getZ(vi))
         if (nrm) normals.push(nrm.getX(vi), nrm.getY(vi), nrm.getZ(vi))
         else normals.push(0, 1, 0)
+        if (col) colors.push(col.getX(vi), col.getY(vi), col.getZ(vi))
       }
       if (idx) for (let i = 0; i < idx.count; i++) push(idx.getX(i))
       else for (let i = 0; i < p.count; i++) push(i)
@@ -1131,6 +1247,7 @@ export class World {
     const merged = new THREE.BufferGeometry()
     merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
     merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+    if (colors.length === positions.length) merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     merged.computeBoundingSphere()
     return merged
   }
@@ -1140,21 +1257,25 @@ export class World {
     if (!src) return
     src.updateMatrixWorld(true)
     const meshes: THREE.InstancedMesh[] = []
-    const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>()
+    const geos: THREE.BufferGeometry[] = []
     src.traverse((node) => {
       const mesh = node as THREE.Mesh
       if (!mesh.isMesh) return
       const geo = mesh.geometry.clone()
       geo.applyMatrix4(mesh.matrixWorld)
-      const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.Material
-      const list = buckets.get(mat) ?? []
-      list.push(geo)
-      buckets.set(mat, list)
+      geos.push(geo)
     })
-    for (const [mat, geos] of buckets) {
+    const schoolMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: geos.some((geo) => Boolean(geo.getAttribute('color'))),
+      metalness: 0.34,
+      roughness: 0.32,
+    })
+    for (const mat of [schoolMat]) {
       const merged = geos.length === 1 ? geos[0] : this.mergeGeometries(geos)
       if (!merged) continue
       const inst = new THREE.InstancedMesh(merged, mat, n)
+      inst.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3)
       inst.frustumCulled = false
       inst.castShadow = false
       inst.receiveShadow = false
@@ -1162,34 +1283,66 @@ export class World {
       this.scene.add(inst)
       meshes.push(inst)
     }
-    const homes = []
+    const fish = []
     for (let i = 0; i < n; i++) {
-      homes.push({
-        a: Math.random() * Math.PI * 2,
-        home: new THREE.Vector3(cx + randRange(-2.6, 2.6), this.sampleHeight(cx, cz) + randRange(1.5, 2.6), cz + randRange(-2.6, 2.6)),
-        scale: scale * randRange(0.82, 1.12),
+      const home = new THREE.Vector3(cx + randRange(-3.4, 3.4), this.sampleHeight(cx, cz) + randRange(1.6, 2.8), cz + randRange(-3.4, 3.4))
+      fish.push({
+        pos: home.clone(),
+        vel: new THREE.Vector3(randRange(-0.4, 0.4), 0, randRange(-0.4, 0.4)),
+        home,
+        scale: scale * randRange(0.72, 1.28),
+        phase: Math.random() * Math.PI * 2,
       })
     }
-    this.schools.push({ meshes, homes })
+    this.schools.push({ meshes, fish })
     this.updateFish(0, 0)
   }
 
   private updateFish(dt: number, time: number): void {
+    const step = Math.min(dt, 0.05)
     for (const school of this.schools) {
-      for (let i = 0; i < school.homes.length; i++) {
-        const f = school.homes[i]
-        f.a += dt * 0.4
-        this.schoolDummy.position.set(
-          f.home.x + Math.cos(f.a) * 3.2,
-          f.home.y + Math.sin(time * 1.3 + f.a) * 0.25,
-          f.home.z + Math.sin(f.a * 0.85) * 2.6,
-        )
-        this.schoolDummy.rotation.set(0, f.a, 0)
+      const center = new THREE.Vector3()
+      const avgVel = new THREE.Vector3()
+      for (const f of school.fish) {
+        center.add(f.pos)
+        avgVel.add(f.vel)
+      }
+      center.multiplyScalar(1 / Math.max(1, school.fish.length))
+      avgVel.multiplyScalar(1 / Math.max(1, school.fish.length))
+      for (let i = 0; i < school.fish.length; i++) {
+        const f = school.fish[i]
+        const cohesion = center.clone().sub(f.pos).multiplyScalar(0.35)
+        const align = avgVel.clone().sub(f.vel).multiplyScalar(0.45)
+        const sep = new THREE.Vector3()
+        for (let j = 0; j < school.fish.length; j++) {
+          if (i === j) continue
+          const d = f.pos.distanceTo(school.fish[j].pos)
+          if (d < 0.72 && d > 1e-4) sep.add(f.pos.clone().sub(school.fish[j].pos).multiplyScalar((0.72 - d) / d))
+        }
+        const wave = Math.sin(time * 0.55 + f.home.x * 0.18 + f.phase * 0.35) * 0.72
+        const turn = new THREE.Vector3(-f.vel.z, 0, f.vel.x).multiplyScalar(wave)
+        const homePull = f.home.clone().sub(f.pos).multiplyScalar(0.18)
+        f.vel.add(cohesion.add(align).add(sep).add(turn).add(homePull).multiplyScalar(step))
+        if (f.vel.length() > 1.15) f.vel.setLength(1.15)
+        if (f.vel.length() < 0.28) f.vel.setLength(0.28)
+        f.pos.addScaledVector(f.vel, step)
+        f.pos.y = f.home.y + Math.sin(time * 1.4 + f.phase) * 0.18
+        const heading = Math.atan2(f.vel.x, f.vel.z)
+        this.schoolDummy.position.copy(f.pos)
+        this.schoolDummy.rotation.set(0, heading, Math.sin(time * 6 + f.phase) * 0.12)
         this.schoolDummy.scale.setScalar(f.scale)
         this.schoolDummy.updateMatrix()
-        for (const mesh of school.meshes) mesh.setMatrixAt(i, this.schoolDummy.matrix)
+        const dist = f.pos.distanceTo(this.camera.position)
+        const tint = THREE.MathUtils.clamp(1 - dist / 52, 0.28, 1)
+        for (const mesh of school.meshes) {
+          mesh.setMatrixAt(i, this.schoolDummy.matrix)
+          mesh.setColorAt(i, new THREE.Color(0.62 + 0.28 * tint, 0.74 + 0.18 * tint, 0.82 + 0.12 * tint))
+        }
       }
-      for (const mesh of school.meshes) mesh.instanceMatrix.needsUpdate = true
+      for (const mesh of school.meshes) {
+        mesh.instanceMatrix.needsUpdate = true
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+      }
     }
   }
 
@@ -1218,17 +1371,38 @@ export class World {
     const manta = this.cc0?.clone('giant-manta-ray')
     if (manta) {
       applySwimShader(manta, this.uniforms.time, 'manta')
-      manta.scale.setScalar(0.72)
+      manta.scale.setScalar(2.15)
+      manta.traverse((node) => {
+        const mesh = node as THREE.Mesh
+        if (!mesh.isMesh) return
+        const mat = mesh.material as THREE.MeshStandardMaterial
+        if (mat?.isMeshStandardMaterial) {
+          mat.color = new THREE.Color(0x1a2830)
+          mat.roughness = 0.62
+        }
+      })
       this.scene.add(manta)
       this.props.push(manta)
+      manta.userData.fauna = true
+      manta.userData.cullSphere = new THREE.Sphere(new THREE.Vector3(0, 6, -8), 36)
       this.manta = manta
     }
     for (let i = 0; i < 2; i++) {
       const shark = this.city.clone('reef_shark')
       if (!shark) continue
-      shark.scale.setScalar(1.6)
-      shark.position.set(-18 + i * 30, 4.5, -28 - i * 18)
-      shark.userData.cullSphere = new THREE.Sphere(shark.position.clone(), 3)
+      shark.scale.setScalar(7.2)
+      shark.position.set(i === 0 ? 5.2 : -1.4, 4.6 + i * 0.35, -16.8 - i * 2.2)
+      shark.userData.fauna = true
+      shark.userData.cullSphere = new THREE.Sphere(shark.position.clone(), 6)
+      shark.traverse((node) => {
+        const mesh = node as THREE.Mesh
+        if (!mesh.isMesh) return
+        const mat = mesh.material as THREE.MeshStandardMaterial
+        if (mat?.isMeshStandardMaterial) {
+          mat.color = new THREE.Color(0x24343c)
+          mat.roughness = 0.55
+        }
+      })
       this.scene.add(shark)
       this.props.push(shark)
       this.sharks.push(shark)

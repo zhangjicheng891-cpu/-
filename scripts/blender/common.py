@@ -478,7 +478,7 @@ def export_glb(filename: str) -> str:
         export_tangents=True,
         export_materials="EXPORT",
         export_image_format="AUTO",
-        export_jpeg_quality=72,
+        export_jpeg_quality=48,
         export_colors=True,
         export_yup=True,
         export_cameras=False,
