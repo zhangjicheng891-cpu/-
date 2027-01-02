@@ -535,8 +535,16 @@ void main() {
   col.b *= mix(1.0, 1.02, uUnderwater);
 
   float luma = dot(col, vec3(0.299, 0.587, 0.114));
-  float ao = smoothstep(0.02, 0.22, luma);
-  col *= mix(0.9, 1.0, ao);
+  float ao = smoothstep(0.015, 0.26, luma);
+  col *= mix(0.78, 1.0, ao);
+  vec2 px = vec2(0.0016, 0.0022);
+  float around = 0.0;
+  around += dot(texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+  around += dot(texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+  around += dot(texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb, vec3(0.299, 0.587, 0.114));
+  around += dot(texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb, vec3(0.299, 0.587, 0.114));
+  float cavity = clamp((around * 0.25 - luma) * 1.6, 0.0, 0.28);
+  col *= 1.0 - cavity;
 
   float vig = smoothstep(0.98, 0.38, r * uVignette);
   col *= mix(1.0, vig, 0.28);

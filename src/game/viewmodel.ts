@@ -31,16 +31,16 @@ export class Viewmodel {
     this.mount('rubbing', rubbing, 0.62, 0.18, 0.35, 0.06)
     this.mount('lantern', lantern, 0.4, 0.08, 0.12, 0.0)
 
-    const handLight = new THREE.PointLight(0xffe2c0, 1.6, 1.8, 1.4)
+    const handLight = new THREE.PointLight(0xffe2c0, 0.55, 1.4, 1.6)
     handLight.position.set(0.08, 0.12, 0.18)
     this.group.add(handLight)
 
     for (const id of ['compass', 'brush', 'rubbing', 'lantern'] as ToolId[]) {
       const glove = city?.clone('diver_glove') ?? this.makeGlove()
       this.lightGlove(glove)
-      glove.scale.setScalar(id === 'compass' ? 0.82 : 0.95)
-      glove.position.set(0.0, id === 'compass' ? -0.06 : -0.09, 0.02)
-      glove.rotation.set(0.5, 0.16, -0.38)
+      glove.scale.setScalar(id === 'compass' ? 0.78 : 0.9)
+      glove.position.set(id === 'brush' ? 0.01 : 0.0, id === 'compass' ? -0.05 : -0.07, id === 'brush' ? 0.0 : 0.02)
+      glove.rotation.set(id === 'brush' ? 0.15 : 0.42, id === 'brush' ? 0.05 : 0.16, id === 'brush' ? -0.15 : -0.32)
       this.tools.get(id)?.add(glove)
     }
 
@@ -48,6 +48,18 @@ export class Viewmodel {
     this.group.rotation.set(0.04, 0.1, 0.02)
     camera.add(this.group)
     this.show('compass')
+  }
+
+  countHands(): number {
+    if (!this.group.visible) return 0
+    let n = 0
+    const walk = (node: THREE.Object3D, parentVisible: boolean) => {
+      const visible = parentVisible && node.visible
+      if (visible && (node.name === 'diver_glove' || node.name === 'legacy_hand' || node.name === 'cartoon_glove')) n += 1
+      for (const child of node.children) walk(child, visible)
+    }
+    walk(this.group, this.group.visible)
+    return n
   }
 
   show(tool: ToolId): void {
@@ -92,15 +104,16 @@ export class Viewmodel {
       if (!mesh.isMesh) return
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
       const next = mats.map((mat) => {
-        const std = (mat as THREE.MeshStandardMaterial).clone()
-        const brass = /brass|cuff/i.test(`${mesh.name} ${std.name}`)
-        std.color = new THREE.Color(brass ? 0xb08a3c : /leather|back|tip/i.test(mesh.name) ? 0x3a2e26 : 0x2c3338)
-        std.metalness = brass ? 0.82 : 0.06
-        std.roughness = brass ? 0.34 : 0.72
-        std.fog = false
-        std.side = THREE.FrontSide
-        std.envMapIntensity = 0.55
-        std.needsUpdate = true
+        const brass = /brass|cuff/i.test(`${mesh.name} ${(mat as THREE.MeshStandardMaterial).name ?? ''}`)
+        const leather = /leather|back|tip/i.test(`${mesh.name} ${(mat as THREE.MeshStandardMaterial).name ?? ''}`)
+        const std = new THREE.MeshStandardMaterial({
+          color: brass ? 0x8a6a2e : leather ? 0x2a221c : 0x1c2226,
+          metalness: brass ? 0.78 : 0.04,
+          roughness: brass ? 0.38 : 0.82,
+          fog: false,
+          side: THREE.FrontSide,
+          envMapIntensity: 0.28,
+        })
         return std
       })
       mesh.material = Array.isArray(mesh.material) ? next : next[0]

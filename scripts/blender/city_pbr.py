@@ -280,14 +280,27 @@ def bake_mural() -> dict[str, str]:
     Image = _image()
     from PIL import ImageDraw
 
-    size = 256
-    img = Image.new("RGB", (size, size), (118, 78, 52))
+    size = 512
+    img = Image.new("RGB", (size, size), (132, 108, 82))
     draw = ImageDraw.Draw(img)
-    draw.rectangle((16, 16, size - 16, size - 16), outline=(62, 40, 28), width=10)
-    draw.ellipse((70, 90, 250, 300), fill=(46, 92, 78))
-    draw.polygon([(280, 320), (360, 120), (450, 320)], fill=(92, 48, 36))
-    draw.rectangle((90, 340, 420, 400), fill=(38, 54, 62))
-    draw.ellipse((300, 70, 390, 150), fill=(196, 164, 82))
+    draw.rectangle((18, 18, size - 18, size - 18), outline=(78, 58, 40), width=14)
+    # tide band
+    draw.rectangle((40, 340, 472, 470), fill=(46, 78, 86))
+    for i, y in enumerate((360, 390, 420, 450)):
+        draw.arc((30, y - 18, 250, y + 28), 200, 340, fill=(78, 112, 108), width=4)
+        draw.arc((240, y - 12, 490, y + 30), 200, 340, fill=(70, 104, 102), width=4)
+    # ding, bell, and officiant silhouettes for the tide rite
+    draw.ellipse((70, 210, 170, 300), fill=(92, 78, 48))
+    draw.rectangle((108, 168, 132, 214), fill=(92, 78, 48))
+    draw.polygon([(210, 300), (250, 150), (290, 300)], fill=(86, 52, 40))
+    draw.ellipse((232, 128, 268, 164), fill=(168, 132, 64))
+    draw.rectangle((330, 190, 372, 310), fill=(74, 58, 46))
+    draw.ellipse((322, 150, 380, 200), fill=(74, 58, 46))
+    draw.ellipse((400, 168, 448, 214), fill=(168, 132, 64))
+    draw.polygon([(424, 214), (404, 310), (444, 310)], fill=(92, 78, 48))
+    # faded wash so the rite reads as old plaster, not a poster
+    wash = Image.new("RGB", (size, size), (150, 132, 108))
+    img = Image.blend(img, wash, 0.28)
     os.makedirs(CACHE_DIR, exist_ok=True)
     albedo = os.path.join(CACHE_DIR, "mural_albedo.jpg")
     img.save(albedo, quality=74)

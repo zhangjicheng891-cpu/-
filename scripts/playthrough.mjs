@@ -26,6 +26,21 @@ const result = await page.evaluate(async () => {
   const api = window.__LANCHENG__
   api.start()
   api.skipIntro()
+  const started = api.getState().frames
+  const waitUntil = Date.now() + 4000
+  while (api.getState().frames < started + 4 && Date.now() < waitUntil) {
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  for (const tool of ['compass', 'brush', 'rubbing', 'lantern']) {
+    api.setTool(tool)
+    const before = api.getState().frames
+    const deadline = Date.now() + 4000
+    while (api.getState().frames < before + 3 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    const hands = api.getState().handCount
+    if (hands !== 1) throw new Error(`viewmodel hands for ${tool} = ${hands}`)
+  }
   api.brushAll()
   api.rubAll()
   api.collectFragments()

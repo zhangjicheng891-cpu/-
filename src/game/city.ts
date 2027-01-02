@@ -23,6 +23,12 @@ export const CITY_CORE_IDS = [
   'celadon_vase',
   'jade_bi',
   'stele',
+  'silver_fish',
+  'jellyfish',
+  'crab',
+  'sea_star',
+  'barnacle',
+  'reef_shark',
 ] as const
 
 export const CITY_GATE_IDS = ['paifang', 'city_wall', 'stone_lion', 'stele', 'bagua_ring', 'hall_xieshan'] as const
@@ -176,6 +182,19 @@ function enhance(root: THREE.Object3D): void {
       }
       if (/cityceladon/i.test(`${std.name}`)) {
         std.color = new THREE.Color(0x8fbfa8)
+        std.roughness = 0.16
+        std.metalness = 0.04
+      }
+      if (/citysoffit/i.test(`${std.name}`)) {
+        std.color = new THREE.Color(0xc4a882)
+        std.roughness = 0.62
+      }
+      if (/cityjade/i.test(`${std.name}`)) {
+        std.color = new THREE.Color(0x7dbe96)
+        std.roughness = 0.22
+        std.metalness = 0.02
+        std.transparent = true
+        std.opacity = 0.92
       }
       if (root.name === 'research_junk') {
         if (/lacquer/i.test(std.name)) std.color = new THREE.Color(0x5a241c)

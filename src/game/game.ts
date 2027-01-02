@@ -989,6 +989,7 @@ export class Game {
         frames: this.world.frames,
         viewmodelGlb: this.world.viewmodel.usedGlb,
         restorePieces: this.world.restorePieces.length,
+        handCount: this.world.viewmodel.countHands(),
       }),
       look: (yaw: number, pitch: number) => {
         this.player.yaw = yaw
@@ -1233,6 +1234,10 @@ export class Game {
         this.player.pos.set(bell.position.x + 0.15, bell.position.y + 0.85, bell.position.z + 1.55)
         lookAt(bell.position.x, bell.position.y + 0.7, bell.position.z)
       }
+    } else if (name === 'fauna') {
+      this.tool = 'compass'
+      this.player.pos.set(-3.6, h(-3.6, -13.2) + 1.85, -13.2)
+      lookAt(-4.2, h(-4.2, -16.2) + 2.05, -16.2)
     } else if (name === 'mobile') {
       this.tool = 'compass'
       this.player.pos.set(2.2, h(2.2, 23.4) + 3.3, 23.4)

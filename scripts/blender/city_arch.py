@@ -15,6 +15,7 @@ import bpy
 
 from common import (
     add_bevel,
+    add_subsurf,
     apply_transforms,
     cone,
     cube,
@@ -23,6 +24,7 @@ from common import (
     join_objects,
     make_material,
     make_pbr_material,
+    shade_smooth,
     torus,
     uv_sphere,
 )
@@ -58,6 +60,15 @@ def mats() -> dict[str, bpy.types.Material]:
         "neoprene": make_material("CityNeoprene", (0.07, 0.08, 0.09), roughness=0.78),
         "leather": make_material("CityLeather", (0.12, 0.09, 0.07), roughness=0.62),
         "gold": make_material("CityKintsugi", (0.86, 0.68, 0.22), metallic=1.0, roughness=0.28),
+        "plaster": make_material("CityPlaster", (0.62, 0.56, 0.46), roughness=0.86),
+        "soffit": make_material("CitySoffit", (0.55, 0.42, 0.30), roughness=0.7),
+        "silt": make_material("CitySilt", (0.28, 0.26, 0.18), roughness=0.94),
+        "silver": make_material("CitySilverFish", (0.62, 0.66, 0.68), metallic=0.35, roughness=0.32),
+        "jelly": make_material("CityJelly", (0.72, 0.86, 0.9), roughness=0.18, alpha=0.42, transmission=0.55),
+        "crab": make_material("CityCrab", (0.42, 0.22, 0.14), roughness=0.62),
+        "star": make_material("CitySeaStar", (0.55, 0.28, 0.16), roughness=0.7),
+        "barnacle": make_material("CityBarnacle", (0.72, 0.7, 0.62), roughness=0.78),
+        "shark": make_material("CityShark", (0.18, 0.22, 0.24), roughness=0.55),
     }
 
 
@@ -145,8 +156,11 @@ def curved_roof(
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     finished = _finish(obj, mat, 0.0)
-    if underside is not None:
-        finished.data.materials.append(underside)
+    soffit = underside
+    if underside is not None and underside.name in {"CityWood", "CityLacquer", "CityStone"}:
+        soffit = mats().get("soffit", underside)
+    if soffit is not None:
+        finished.data.materials.append(soffit)
         for poly in finished.data.polygons:
             if poly.normal.z < -0.25:
                 poly.material_index = 1
@@ -427,18 +441,58 @@ def build_palace_hall() -> None:
             _finish(col, lacquer, 0.008)
             _finish(cylinder(f"ibase-{ix}-{iy}", 0.30, 0.14, (x, y, 0.78), verts=12), stone, 0.004)
             dougong(f"idg-{ix}-{iy}", (x, y, 0.65 + h - 0.15), 0.8, wood)
-    # throne / altar
-    _finish(cube("altar", (2.6, 1.3, 0.5), (0, -3.2, 1.02)), stone, 0.01)
-    _finish(cube("throne-seat", (1.35, 0.78, 0.18), (0, -3.25, 1.42)), lacquer, 0.008)
-    _finish(cube("throne-back", (1.35, 0.12, 1.15), (0, -3.58, 2.05)), lacquer, 0.008)
-    _finish(cube("throne-arm-l", (0.12, 0.7, 0.42), (-0.62, -3.25, 1.7)), lacquer, 0.004)
-    _finish(cube("throne-arm-r", (0.12, 0.7, 0.42), (0.62, -3.25, 1.7)), lacquer, 0.004)
-    _finish(cube("screen", (3.0, 0.12, 2.4), (0, -4.2, 2.15)), wood, 0.008)
-    _finish(cube("screen-frame", (3.2, 0.08, 2.55), (0, -4.26, 2.15)), lacquer, 0.004)
-    # murals
-    _finish(cube("mural-l", (0.05, 2.6, 1.9), (-w * 0.44, -0.2, 2.45)), m["mural"], 0.0)
-    _finish(cube("mural-r", (0.05, 2.6, 1.9), (w * 0.44, -0.2, 2.45)), m["mural"], 0.0)
-    _finish(cube("mural-back", (3.2, 0.05, 1.6), (0, -d * 0.44, 2.7)), m["mural"], 0.0)
+    plaster = m["plaster"]
+    # 槛墙 stone wainscot, timber posts, plastered upper walls
+    for name, loc, axis, length in (
+        ("kan-back", (0, -d * 0.42, 1.15), "x", w * 0.86),
+        ("kan-l", (-w * 0.42, 0, 1.15), "y", d * 0.82),
+        ("kan-r", (w * 0.42, 0, 1.15), "y", d * 0.82),
+    ):
+        if axis == "x":
+            _finish(cube(f"{name}-stone", (length, 0.22, 0.95), loc), stone, 0.008)
+            _finish(cube(f"{name}-plaster", (length, 0.12, 2.15), (loc[0], loc[1] + 0.02, 2.7)), plaster, 0.004)
+            _finish(cube(f"{name}-efang", (length, 0.18, 0.16), (loc[0], loc[1], 3.85)), wood, 0.004)
+        else:
+            _finish(cube(f"{name}-stone", (0.22, length, 0.95), loc), stone, 0.008)
+            _finish(cube(f"{name}-plaster", (0.12, length, 2.15), (loc[0], loc[1], 2.7)), plaster, 0.004)
+            _finish(cube(f"{name}-efang", (0.18, length, 0.16), (loc[0], loc[1], 3.85)), wood, 0.004)
+    # 须弥座 altar
+    _finish(cube("xumi-base", (3.1, 1.7, 0.16), (0, -3.2, 0.82)), stone, 0.006)
+    _finish(cube("xumi-lower", (2.85, 1.5, 0.14), (0, -3.2, 0.96)), stone, 0.005)
+    _finish(cube("xumi-waist", (2.45, 1.22, 0.28), (0, -3.2, 1.16)), stone, 0.005)
+    for i, x in enumerate((-0.9, -0.3, 0.3, 0.9)):
+        _finish(cube(f"xumi-carve-{i}", (0.28, 1.26, 0.16), (x, -3.2, 1.16)), stone, 0.003)
+    _finish(cube("xumi-upper", (2.9, 1.52, 0.12), (0, -3.2, 1.36)), stone, 0.005)
+    _finish(cube("xumi-top", (3.15, 1.72, 0.1), (0, -3.2, 1.46)), stone, 0.005)
+    _finish(cube("throne-seat", (1.35, 0.78, 0.16), (0, -3.25, 1.6)), lacquer, 0.006)
+    _finish(cube("throne-back", (1.35, 0.12, 1.15), (0, -3.58, 2.2)), lacquer, 0.006)
+    _finish(cube("throne-arm-l", (0.12, 0.7, 0.42), (-0.62, -3.25, 1.86)), lacquer, 0.004)
+    _finish(cube("throne-arm-r", (0.12, 0.7, 0.42), (0.62, -3.25, 1.86)), lacquer, 0.004)
+    _finish(cube("screen", (3.0, 0.12, 2.4), (0, -4.2, 2.25)), wood, 0.008)
+    _finish(cube("screen-frame", (3.2, 0.08, 2.55), (0, -4.26, 2.25)), lacquer, 0.004)
+    # faded tide-rite murals on the plaster
+    _finish(cube("mural-l", (0.04, 2.4, 1.7), (-w * 0.40, -0.2, 2.65)), m["mural"], 0.0)
+    _finish(cube("mural-r", (0.04, 2.4, 1.7), (w * 0.40, -0.2, 2.65)), m["mural"], 0.0)
+    _finish(cube("mural-back", (3.4, 0.04, 1.55), (0, -d * 0.38, 2.95)), m["mural"], 0.0)
+    _finish(cube("mural-back-l", (2.2, 0.04, 1.35), (-3.4, -d * 0.38, 2.7)), m["mural"], 0.0)
+    _finish(cube("mural-back-r", (2.2, 0.04, 1.35), (3.4, -d * 0.38, 2.7)), m["mural"], 0.0)
+    # 天花 coffers
+    for ix in range(-2, 3):
+        for iy in range(-1, 2):
+            _finish(cube(f"coffer-{ix}-{iy}", (1.45, 1.45, 0.06), (ix * 1.7, iy * 1.7, 4.55)), wood, 0.002)
+            _finish(cube(f"coffer-in-{ix}-{iy}", (1.15, 1.15, 0.04), (ix * 1.7, iy * 1.7, 4.62)), plaster, 0.0)
+    for i, x in enumerate((-4.05, -1.35, 1.35, 4.05)):
+        _finish(cube(f"tianhua-beam-x-{i}", (0.12, d * 0.82, 0.12), (x, 0, 4.48)), wood, 0.003)
+    for i, y in enumerate((-2.7, 0.0, 2.7)):
+        _finish(cube(f"tianhua-beam-y-{i}", (w * 0.82, 0.12, 0.12), (0, y, 4.48)), wood, 0.003)
+    # fallen beams and silt
+    _finish(cylinder("fallen-beam-a", 0.11, 3.4, (-2.4, 1.6, 0.92), rot=(1.2, 0.2, 0.4), verts=10), wood, 0.0)
+    _finish(cylinder("fallen-beam-b", 0.09, 2.6, (2.8, -0.6, 0.88), rot=(1.35, -0.15, -0.7), verts=10), wood, 0.0)
+    for i, (x, y, s) in enumerate(((-3.2, 2.2, 0.7), (3.4, 1.4, 0.55), (1.6, -2.4, 0.62), (-1.2, -1.8, 0.48))):
+        pile = uv_sphere(f"silt-{i}", s, (x, y, 0.78), 10, 6)
+        pile.scale = (1.3, 1.0, 0.28)
+        apply_transforms(pile)
+        _finish(pile, m["silt"], 0.0)
     # hanging lanterns
     for i, (x, y) in enumerate(((-2.2, -1.2), (2.2, -1.2), (0.0, 1.4), (-3.4, 1.6), (3.4, 1.6))):
         body = cylinder(f"plantern-{i}", 0.16, 0.28, (x, y, 3.5), verts=10)
@@ -688,6 +742,13 @@ def _bisect_keep(obj: bpy.types.Object, plane_co, plane_no, clear_inner: bool) -
     obj.data.update()
 
 
+def _soften(obj: bpy.types.Object, mat, levels: int = 2) -> bpy.types.Object:
+    add_subsurf(obj, levels)
+    finished = _finish(obj, mat, 0.0)
+    shade_smooth(finished, 50.0)
+    return finished
+
+
 def _lathe(name: str, profile: Sequence[tuple[float, float]], segs: int, mat) -> bpy.types.Object:
     verts = []
     faces = []
@@ -704,7 +765,9 @@ def _lathe(name: str, profile: Sequence[tuple[float, float]], segs: int, mat) ->
             d = (r + 1) * segs + (i + 1) % segs
             faces.append((a, b, d, c))
     obj = _mesh_obj(name, verts, faces)
-    return _finish(obj, mat, 0.0)
+    finished = _finish(obj, mat, 0.0)
+    shade_smooth(finished, 60.0)
+    return finished
 
 
 def build_ding() -> None:
@@ -713,31 +776,44 @@ def build_ding() -> None:
     _lathe(
         "belly",
         (
-            (0.16, 0.42),
-            (0.38, 0.48),
-            (0.52, 0.62),
-            (0.56, 0.78),
-            (0.50, 0.92),
+            (0.10, 0.40),
+            (0.28, 0.44),
+            (0.46, 0.54),
+            (0.56, 0.68),
+            (0.58, 0.80),
+            (0.52, 0.92),
             (0.46, 1.00),
+            (0.48, 1.04),
         ),
-        28,
+        48,
         bronze,
     )
-    rim = torus("rim", 0.47, 0.035, (0, 0, 1.02), rot=(math.pi / 2, 0, 0), major_seg=24, minor_seg=8)
+    rim = torus("rim", 0.48, 0.028, (0, 0, 1.05), rot=(math.pi / 2, 0, 0), major_seg=48, minor_seg=10)
     apply_transforms(rim)
     _finish(rim, bronze, 0.0)
+    shade_smooth(rim)
+    band = torus("taotie-band", 0.575, 0.018, (0, 0, 0.78), rot=(math.pi / 2, 0, 0), major_seg=48, minor_seg=8)
+    apply_transforms(band)
+    _finish(band, bronze, 0.0)
+    for i in range(6):
+        ang = i * math.tau / 6
+        eye = uv_sphere(f"taotie-eye-{i}", 0.026, (math.cos(ang) * 0.59, math.sin(ang) * 0.59, 0.78), 8, 6)
+        _finish(eye, bronze, 0.0)
+        brow = cube(f"taotie-brow-{i}", (0.07, 0.018, 0.016), (math.cos(ang) * 0.59, math.sin(ang) * 0.59, 0.83), (0, 0, ang))
+        _finish(brow, bronze, 0.002)
     for i in range(3):
-        ang = i * math.tau / 3
-        x, y = math.cos(ang) * 0.30, math.sin(ang) * 0.30
-        _lathe_leg = cylinder(f"leg-{i}", 0.055, 0.48, (x, y, 0.26), verts=10, radius2=0.08)
-        _finish(_lathe_leg, bronze, 0.0)
-        hoof = uv_sphere(f"hoof-{i}", 0.07, (x * 1.08, y * 1.08, 0.05), 8, 6)
-        _finish(hoof, bronze, 0.0)
-    for i, x in enumerate((-0.50, 0.50)):
-        ear = torus(f"handle-{i}", 0.15, 0.028, (x, 0, 1.12), rot=(0, math.pi / 2, 0), major_seg=14, minor_seg=8)
+        ang = i * math.tau / 3 + 0.2
+        for k, (rad, z, thick) in enumerate(((0.30, 0.34, 0.055), (0.34, 0.22, 0.048), (0.32, 0.12, 0.052), (0.36, 0.05, 0.07))):
+            x, y = math.cos(ang) * rad, math.sin(ang) * rad
+            joint = uv_sphere(f"leg-{i}-{k}", thick, (x, y, z), 10, 6)
+            _finish(joint, bronze, 0.0)
+    for i, x in enumerate((-0.42, 0.42)):
+        _finish(cylinder(f"ear-l-{i}", 0.022, 0.22, (x, -0.05, 1.16), verts=12), bronze, 0.0)
+        _finish(cylinder(f"ear-r-{i}", 0.022, 0.22, (x, 0.05, 1.16), verts=12), bronze, 0.0)
+        ear = torus(f"handle-{i}", 0.07, 0.02, (x, 0, 1.28), rot=(0, math.pi / 2, 0), major_seg=20, minor_seg=8)
         apply_transforms(ear)
         _finish(ear, bronze, 0.0)
-        _finish(cube(f"ear-post-{i}", (0.05, 0.05, 0.16), (x * 0.92, 0, 1.02)), bronze, 0.0)
+        shade_smooth(ear)
 
 
 def build_fragment_from_vessel(kind: str, piece: int) -> None:
@@ -757,6 +833,14 @@ def build_fragment_from_vessel(kind: str, piece: int) -> None:
             _bisect_keep(obj, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), False)
         else:
             _bisect_keep(obj, (0.0, 0.0, 0.0), (-1.0, 0.0, 0.0), False)
+    elif kind == "ding" and piece == 0:
+        _bisect_keep(obj, (0.0, 0.0, 0.78), (0.0, 0.0, 1.0), False)
+    elif kind == "ding" and piece == 1:
+        _bisect_keep(obj, (0.0, 0.0, 0.62), (0.2, 0.0, 1.0), False)
+        _bisect_keep(obj, (0.0, 0.0, 0.42), (0.0, 0.0, -1.0), False)
+    elif kind == "ding":
+        _bisect_keep(obj, (0.0, 0.0, 0.7), (0.0, 0.0, -1.0), False)
+        _bisect_keep(obj, (0.0, 0.0, 0.46), (0.0, 0.0, 1.0), False)
     elif piece == 0:
         _bisect_keep(obj, (0.0, 0.0, 0.72), (0.0, 0.0, 1.0), False)
     elif piece == 1:
@@ -783,6 +867,7 @@ def build_fragment_from_vessel(kind: str, piece: int) -> None:
         obj = _join_scene(f"{mat_name}-fallback")
         _bisect_keep(obj, (0.05, 0.0, 0.4), (0.7, 0.1, 0.4), False)
     obj.name = f"fragment-{mat_name}-{piece}"
+    shade_smooth(obj, 55.0)
 
 
 def build_celadon_vase() -> None:
@@ -792,39 +877,59 @@ def build_celadon_vase() -> None:
     _lathe(
         "meiping",
         (
-            (0.13, 0.02),
-            (0.15, 0.08),
-            (0.20, 0.22),
-            (0.28, 0.42),
-            (0.30, 0.58),
-            (0.24, 0.74),
-            (0.12, 0.86),
-            (0.08, 0.94),
-            (0.10, 1.00),
+            (0.12, 0.00),
+            (0.14, 0.04),
+            (0.13, 0.10),
+            (0.16, 0.18),
+            (0.24, 0.32),
+            (0.30, 0.46),
+            (0.31, 0.58),
+            (0.27, 0.70),
+            (0.18, 0.82),
+            (0.10, 0.90),
+            (0.075, 0.96),
+            (0.09, 1.02),
+            (0.10, 1.05),
         ),
-        28,
+        64,
         cel,
     )
-    lip = torus("lip", 0.10, 0.016, (0, 0, 1.01), rot=(math.pi / 2, 0, 0), major_seg=16, minor_seg=6)
+    lip = torus("lip", 0.095, 0.014, (0, 0, 1.05), rot=(math.pi / 2, 0, 0), major_seg=32, minor_seg=8)
     apply_transforms(lip)
     _finish(lip, cel, 0.0)
+    shade_smooth(lip)
 
 
 def build_jade_bi() -> None:
     m = mats()
     jade = m["jade"]
-    disc = cylinder("bi", 0.42, 0.045, (0, 0, 0), rot=(math.pi / 2, 0, 0), verts=40)
-    apply_transforms(disc)
-    _finish(disc, jade, 0.0)
-    hole = cylinder("hole", 0.11, 0.06, (0, 0, 0), rot=(math.pi / 2, 0, 0), verts=20)
-    apply_transforms(hole)
-    _finish(hole, jade, 0.0)
-    for ring, rad in enumerate((0.18, 0.26, 0.34)):
-        count = 10 + ring * 4
+    _lathe(
+        "bi",
+        (
+            (0.12, -0.018),
+            (0.40, -0.018),
+            (0.42, 0.0),
+            (0.40, 0.018),
+            (0.12, 0.018),
+            (0.11, 0.0),
+            (0.12, -0.018),
+        ),
+        48,
+        jade,
+    )
+    for ring, rad in enumerate((0.20, 0.30)):
+        count = 10 + ring * 6
         for i in range(count):
             ang = i / count * math.tau
-            grain = uv_sphere(f"gu-{ring}-{i}", 0.018, (math.cos(ang) * rad, 0.02, math.sin(ang) * rad), 6, 4)
-            _finish(grain, jade, 0.0)
+            for side in (-1, 1):
+                grain = uv_sphere(
+                    f"gu-{ring}-{i}-{side}",
+                    0.011,
+                    (math.cos(ang) * rad, math.sin(ang) * rad, side * 0.02),
+                    6,
+                    4,
+                )
+                _finish(grain, jade, 0.0)
 
 
 def build_lantern() -> None:
@@ -966,19 +1071,106 @@ def build_brush() -> None:
 
 
 def build_diver_glove() -> None:
+    """Five-finger neoprene glove curled around a tool handle. Smooth, not boxed."""
     m = mats()
     neo, leather, brass = m["neoprene"], m["leather"], m["brass"]
-    palm = cube("palm", (0.078, 0.10, 0.032), (0.0, 0.0, 0.0))
-    _finish(palm, neo, 0.004)
-    _finish(cube("back", (0.074, 0.09, 0.012), (0.0, 0.0, 0.02)), leather, 0.002)
-    for i, x in enumerate((-0.028, -0.01, 0.01, 0.028)):
-        _finish(cube(f"finger-{i}", (0.016, 0.055, 0.016), (x, 0.07, 0.0)), neo, 0.002)
-        _finish(cube(f"tip-{i}", (0.014, 0.02, 0.014), (x, 0.105, -0.002)), leather, 0.0)
-    _finish(cube("thumb", (0.018, 0.042, 0.018), (-0.048, 0.02, -0.004), (0, 0, 0.7)), neo, 0.002)
-    cuff = cylinder("cuff", 0.048, 0.04, (0.0, -0.07, 0.0), rot=(math.pi / 2, 0, 0), verts=12)
+    palm = cube("palm", (0.074, 0.092, 0.034), (0.0, 0.0, 0.0))
+    _soften(palm, neo, 2)
+    back = cube("back", (0.066, 0.08, 0.012), (0.0, -0.004, 0.018))
+    _soften(back, leather, 2)
+    fingers = ((-0.027, 0.046), (-0.009, 0.054), (0.009, 0.052), (0.027, 0.042))
+    for i, (x, length) in enumerate(fingers):
+        prox = cylinder(f"finger-{i}", 0.0092, length * 0.55, (x, 0.05, -0.002), rot=(0.62, 0, 0), verts=12)
+        apply_transforms(prox)
+        _soften(prox, neo, 1)
+        mid = cylinder(f"finger-mid-{i}", 0.0082, length * 0.42, (x, 0.072, -0.018), rot=(1.15, 0, 0), verts=12)
+        apply_transforms(mid)
+        _soften(mid, neo, 1)
+        tip = uv_sphere(f"tip-{i}", 0.008, (x, 0.078, -0.034), 10, 8)
+        _soften(tip, leather, 1)
+    thumb = cylinder("thumb", 0.0105, 0.04, (-0.044, 0.01, -0.004), rot=(0.35, 0.15, 0.95), verts=12)
+    apply_transforms(thumb)
+    _soften(thumb, neo, 1)
+    thumb_tip = uv_sphere("thumb-tip", 0.011, (-0.056, 0.028, -0.02), 10, 8)
+    _soften(thumb_tip, leather, 1)
+    cuff = cylinder("cuff", 0.047, 0.026, (0.0, -0.064, 0.0), rot=(math.pi / 2, 0, 0), verts=24)
     apply_transforms(cuff)
     _finish(cuff, brass, 0.0)
-    _finish(cylinder("wrist", 0.042, 0.05, (0.0, -0.045, 0.0), rot=(math.pi / 2, 0, 0), verts=12), neo, 0.0)
+    shade_smooth(cuff)
+    wrist = cylinder("wrist", 0.038, 0.034, (0.0, -0.044, 0.0), rot=(math.pi / 2, 0, 0), verts=18)
+    apply_transforms(wrist)
+    _soften(wrist, neo, 1)
+
+
+def build_silver_fish() -> None:
+    m = mats()
+    body = uv_sphere("body", 0.09, (0, 0, 0), 14, 10)
+    body.scale = (0.42, 1.15, 0.55)
+    apply_transforms(body)
+    _soften(body, m["silver"], 1)
+    tail = cone("tail", 0.05, 0.08, (0, -0.12, 0), rot=(math.pi / 2, 0, 0), verts=8)
+    _finish(tail, m["silver"], 0.0)
+    _finish(cube("dorsal", (0.008, 0.05, 0.035), (0, 0.01, 0.045)), m["silver"], 0.0)
+
+
+def build_jellyfish() -> None:
+    m = mats()
+    bell = uv_sphere("bell", 0.16, (0, 0, 0.04), 16, 10)
+    bell.scale = (1.0, 1.0, 0.62)
+    apply_transforms(bell)
+    _soften(bell, m["jelly"], 1)
+    for i in range(6):
+        ang = i * math.tau / 6
+        _finish(
+            cylinder(f"tent-{i}", 0.006, 0.22, (math.cos(ang) * 0.05, math.sin(ang) * 0.05, -0.1), verts=6),
+            m["jelly"],
+            0.0,
+        )
+
+
+def build_crab() -> None:
+    m = mats()
+    body = uv_sphere("carapace", 0.07, (0, 0, 0.03), 12, 8)
+    body.scale = (1.25, 0.9, 0.45)
+    apply_transforms(body)
+    _soften(body, m["crab"], 1)
+    for sx in (-1, 1):
+        _finish(cylinder(f"claw-{sx}", 0.012, 0.05, (sx * 0.08, 0.05, 0.03), rot=(0.4, 0, sx * 0.6), verts=8), m["crab"], 0.0)
+        for i in range(3):
+            _finish(
+                cylinder(f"leg-{sx}-{i}", 0.006, 0.07, (sx * 0.07, -0.02 + i * 0.025, 0.015), rot=(0.2, 0, sx * 1.1), verts=6),
+                m["crab"],
+                0.0,
+            )
+
+
+def build_sea_star() -> None:
+    m = mats()
+    _soften(uv_sphere("disk", 0.035, (0, 0, 0.012), 10, 6), m["star"], 1)
+    for i in range(5):
+        ang = i * math.tau / 5
+        arm = uv_sphere(f"arm-{i}", 0.028, (math.cos(ang) * 0.05, math.sin(ang) * 0.05, 0.01), 8, 6)
+        arm.scale = (1.6, 0.55, 0.35)
+        arm.rotation_euler = (0, 0, ang)
+        apply_transforms(arm)
+        _soften(arm, m["star"], 1)
+
+
+def build_barnacle() -> None:
+    m = mats()
+    for i, (x, y, s) in enumerate(((0, 0, 0.028), (0.03, 0.01, 0.02), (-0.02, 0.02, 0.018), (0.01, -0.025, 0.016))):
+        _finish(cone(f"barn-{i}", s, s * 1.3, (x, y, s * 0.5), verts=8), m["barnacle"], 0.0)
+
+
+def build_reef_shark() -> None:
+    m = mats()
+    body = uv_sphere("body", 0.18, (0, 0, 0), 14, 8)
+    body.scale = (0.38, 1.6, 0.42)
+    apply_transforms(body)
+    _soften(body, m["shark"], 1)
+    _finish(cube("dorsal", (0.02, 0.12, 0.14), (0, 0.02, 0.12)), m["shark"], 0.0)
+    tail = cone("tail", 0.08, 0.16, (0, -0.32, 0.02), rot=(math.pi / 2, 0, 0), verts=8)
+    _finish(tail, m["shark"], 0.0)
 
 
 def build_compass() -> None:
@@ -1051,4 +1243,10 @@ JOBS = [
     ("city/rubbing_kit.glb", build_rubbing_kit),
     ("city/roof_tile.glb", build_roof_tile),
     ("city/palace_gate.glb", build_palace_gate),
+    ("city/silver_fish.glb", build_silver_fish),
+    ("city/jellyfish.glb", build_jellyfish),
+    ("city/crab.glb", build_crab),
+    ("city/sea_star.glb", build_sea_star),
+    ("city/barnacle.glb", build_barnacle),
+    ("city/reef_shark.glb", build_reef_shark),
 ]
