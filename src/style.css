@@ -16,6 +16,7 @@ html, body {
   margin: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
@@ -26,8 +27,11 @@ html, body {
 
 #view {
   display: block;
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
 }
 
 .hidden { display: none !important; }
@@ -82,13 +86,18 @@ html, body {
 }
 
 #restore-panel.restore-overlay {
-  place-items: center end;
-  background: linear-gradient(90deg, rgba(8, 10, 14, 0.08), rgba(8, 10, 14, 0.42));
+  place-items: end end;
+  background: linear-gradient(90deg, rgba(8, 10, 14, 0.02), rgba(8, 10, 14, 0.28));
+  pointer-events: none;
 }
 #restore-panel .inv-card {
-  width: min(520px, calc(100vw - 28px));
+  pointer-events: auto;
+}
+#restore-panel .inv-card {
+  width: min(360px, calc(100vw - 28px));
   margin-left: auto;
-  margin-right: 4vw;
+  margin-right: 3vw;
+  opacity: 0.92;
 }
 
 .eyebrow {
@@ -400,6 +409,48 @@ button.ghost, .tab {
 .help { text-align: left; margin-top: 8px; }
 
 #loading-text { min-height: 1.4em; }
+#loading-bar {
+  margin-top: 14px;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+#loading-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #1aa7b0, #f0c36a);
+}
+#loading-pct { margin: 8px 0 0; color: var(--gold); font-size: 13px; }
+
+.district-load {
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  transform: translateX(-50%);
+  min-width: min(280px, 70vw);
+  padding: 10px 14px;
+  border-radius: 12px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 8;
+}
+.district-load span { display: block; font-size: 13px; color: var(--muted); }
+#district-bar {
+  margin-top: 8px;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+#district-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #1aa7b0, #f0c36a);
+}
+#district-pct { display: block; margin-top: 4px; color: var(--gold); font-size: 12px; font-style: normal; }
 
 #touch-controls {
   position: fixed;

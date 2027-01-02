@@ -1,0 +1,189 @@
+{
+  "telemetry": [
+    {
+      "name": "title",
+      "file": "01-title.jpg",
+      "triangles": 177393,
+      "calls": 90,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "gate",
+      "file": "02-paifang.jpg",
+      "triangles": 173895,
+      "calls": 93,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "hall",
+      "file": "03-hall-dougong.jpg",
+      "triangles": 153209,
+      "calls": 58,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "palace",
+      "file": "04-palace-interior.jpg",
+      "triangles": 111570,
+      "calls": 51,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "market",
+      "file": "05-market-brush.jpg",
+      "triangles": 214072,
+      "calls": 108,
+      "handCount": 1,
+      "tool": "brush"
+    },
+    {
+      "name": "bells",
+      "file": "06-bells.jpg",
+      "triangles": 199929,
+      "calls": 90,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "mirrors",
+      "file": "07-mirror-beam.jpg",
+      "triangles": 108325,
+      "calls": 43,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "restore",
+      "file": "08-restore.jpg",
+      "triangles": 127321,
+      "calls": 73,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "journal",
+      "file": "09-journal.jpg",
+      "triangles": 125579,
+      "calls": 57,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "mobile",
+      "file": "10-mobile-landscape.jpg",
+      "triangles": 202281,
+      "calls": 113,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "eave",
+      "file": "11-roof-eave-from-below.jpg",
+      "triangles": 167935,
+      "calls": 57,
+      "handCount": 1,
+      "tool": "lantern"
+    },
+    {
+      "name": "bellclose",
+      "file": "12-bell-closeup.jpg",
+      "triangles": 196644,
+      "calls": 87,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "intro",
+      "file": "13-intro.jpg",
+      "triangles": 191575,
+      "calls": 110,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "journal",
+      "file": "14-journal-story.jpg",
+      "triangles": 183068,
+      "calls": 81,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "fauna",
+      "file": "15-fauna.jpg",
+      "triangles": 227345,
+      "calls": 121,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "tool-compass",
+      "file": "16-tool-compass.jpg",
+      "triangles": 146679,
+      "calls": 78,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "tool-brush",
+      "file": "17-tool-brush.jpg",
+      "triangles": 160315,
+      "calls": 78,
+      "handCount": 1,
+      "tool": "brush"
+    },
+    {
+      "name": "tool-rubbing",
+      "file": "18-tool-rubbing.jpg",
+      "triangles": 146059,
+      "calls": 77,
+      "handCount": 1,
+      "tool": "rubbing"
+    },
+    {
+      "name": "tool-lantern",
+      "file": "19-tool-lantern.jpg",
+      "triangles": 145663,
+      "calls": 78,
+      "handCount": 1,
+      "tool": "lantern"
+    },
+    {
+      "name": "hall-ext",
+      "file": "20-hall-exterior.jpg",
+      "triangles": 227362,
+      "calls": 120,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "belltower-ext",
+      "file": "21-bell-tower-exterior.jpg",
+      "triangles": 195406,
+      "calls": 68,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "pagoda-ext",
+      "file": "22-scripture-pagoda-exterior.jpg",
+      "triangles": 216380,
+      "calls": 103,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "palace-ext",
+      "file": "23-palace-exterior.jpg",
+      "triangles": 157905,
+      "calls": 85,
+      "handCount": 1,
+      "tool": "compass"
+    }
+  ],
+  "errors": []
+}

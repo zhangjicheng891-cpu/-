@@ -26,6 +26,21 @@ const result = await page.evaluate(async () => {
   const api = window.__LANCHENG__
   api.start()
   api.skipIntro()
+  const started = api.getState().frames
+  const waitUntil = Date.now() + 4000
+  while (api.getState().frames < started + 4 && Date.now() < waitUntil) {
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  for (const tool of ['compass', 'brush', 'rubbing', 'lantern']) {
+    api.setTool(tool)
+    const before = api.getState().frames
+    const deadline = Date.now() + 4000
+    while (api.getState().frames < before + 3 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    const hands = api.getState().handCount
+    if (hands !== 1) throw new Error(`viewmodel hands for ${tool} = ${hands}`)
+  }
   api.brushAll()
   api.rubAll()
   api.collectFragments()
@@ -41,6 +56,7 @@ const result = await page.evaluate(async () => {
   }
   if (!api.getState().save.puzzles.gateSolved) throw new Error('gate rings were not solved by in-world clicks')
 
+  await api.ensureDistrict('tower')
   for (const idx of [4, 0, 3, 1, 2]) {
     api.aimBell(idx)
     api.clickWorld()
@@ -53,6 +69,7 @@ const result = await page.evaluate(async () => {
     while (x < -Math.PI) x += Math.PI * 2
     return x
   }
+  await api.ensureDistrict('palace')
   for (let i = 0; i < 3; i++) {
     api.aimMirror(i)
     const target = [0, 0.55, -0.35][i]
@@ -70,6 +87,7 @@ const result = await page.evaluate(async () => {
   api.restoreDrag(120)
   api.restoreOne('ding')
 
+  await api.ensureDistrict('palace')
   api.teleport(0, -12, -60, 0, 0.2)
   await new Promise((r) => setTimeout(r, 500))
   const mid = api.getState()

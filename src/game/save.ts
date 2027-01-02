@@ -38,7 +38,7 @@ export function defaultSave(): SaveState {
     lanternOil: 100,
     bellAir: 100,
     ended: false,
-    pos: { x: 0, y: -6.2, z: 42, yaw: Math.PI, pitch: -0.12 },
+    pos: { x: 0, y: -6.2, z: 42, yaw: 0, pitch: -0.12 },
   }
 }
 

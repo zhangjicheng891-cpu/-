@@ -20,6 +20,8 @@
         <p class="eyebrow">东方沉城考古</p>
         <h1>深蓝漂流</h1>
         <p id="loading-text">正在寻访澜城…</p>
+        <div id="loading-bar" aria-hidden="true"><span id="loading-fill"></span></div>
+        <p id="loading-pct">0%</p>
       </div>
     </div>
 
@@ -27,7 +29,7 @@
       <div class="title-card glass">
         <p class="eyebrow">沉城考古 · 叙事解谜</p>
         <h1>深蓝漂流</h1>
-        <p class="subtitle">漆木船坞泊在城北。你带着软毛刷、拓包与风水盘，去读回一座没于大潮的城。</p>
+        <p class="subtitle">沈疏桐循着祖父沈观澜的家书下潜。漆木船坞泊在城北，她要读回一夜大潮里沉没的澜城。</p>
         <ul class="hint-list">
           <li><kbd>WASD</kbd> 游动</li>
           <li><kbd>鼠标</kbd> 视角</li>
@@ -63,11 +65,16 @@
         <div class="depth-box glass">
           <span class="label">深度</span>
           <strong id="depth-value">0 m</strong>
-          <span id="biome-label">城门与瓮城</span>
+          <span id="biome-label">瓮城城门</span>
         </div>
       </div>
 
       <div class="crosshair" id="crosshair"></div>
+      <div id="district-load" class="district-load glass hidden">
+        <span id="district-text">正在装载城区…</span>
+        <div id="district-bar"><i id="district-fill"></i></div>
+        <em id="district-pct">0%</em>
+      </div>
       <div id="interact-prompt" class="prompt hidden"></div>
       <div id="scan-wrap" class="scan-wrap hidden">
         <div class="scan-label" id="scan-label">清理淤泥</div>
@@ -175,7 +182,7 @@
           <h2>文物修复</h2>
           <button id="btn-close-restore" type="button" class="ghost">关闭</button>
         </header>
-        <p class="muted">将残片转到吻合角度后合拢。修复完成的器物会出现在船坞陈列架上。</p>
+        <p class="muted">拖动残片作三维旋转。靠近吻合处会轻轻吸附，边缘亮起一线金缮。合拢后裂痕仍在，只是被承认、被接住。</p>
         <div id="restore-body" class="tab-body"></div>
       </div>
     </div>
@@ -183,9 +190,9 @@
     <div id="victory-screen" class="overlay hidden">
       <div class="panel glass victory">
         <p class="eyebrow">地宫石印已启</p>
-        <h2>澜城的名字还在</h2>
-        <p id="ending-body">地宫石印退去。玉璧归位，水脉不再吞城。</p>
-        <p class="muted">感谢寻访。城建、灯影与潮声仍可继续慢慢看。</p>
+        <h2>名字还在</h2>
+        <p id="ending-body">地宫石印退去。玉璧归位，潮却没有停。</p>
+        <p class="muted">城没有浮起。你可以继续在街巷里慢慢看。</p>
         <button id="btn-keep" type="button">继续在城中走走</button>
       </div>
     </div>

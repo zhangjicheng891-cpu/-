@@ -4,7 +4,7 @@ import { PLAY_RADIUS } from './worldgen.ts'
 import type { World } from './world.ts'
 
 export class Player {
-  yaw = Math.PI
+  yaw = 0
   pitch = -0.12
   readonly pos = new THREE.Vector3(0, -6.2, 42)
   readonly vel = new THREE.Vector3()
@@ -14,7 +14,7 @@ export class Player {
   lastY = 0
 
   reset(): void {
-    this.yaw = Math.PI
+    this.yaw = 0
     this.pitch = -0.12
     this.pos.set(0, -6.2, 42)
     this.vel.set(0, 0, 0)
@@ -30,7 +30,7 @@ export class Player {
     this.onDeck = true
     this.pos.set(0, 9.55, 45.4)
     this.vel.set(0, 0, 0)
-    this.yaw = Math.PI
+    this.yaw = 0
     this.pitch = -0.04
   }
 

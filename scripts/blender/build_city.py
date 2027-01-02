@@ -17,7 +17,23 @@ if SCRIPT_DIR not in sys.path:
 
 from city_arch import JOBS  # noqa: E402
 from city_pbr import bake_city  # noqa: E402
-from common import OUT_DIR, export_glb, reset_scene, triangle_count  # noqa: E402
+from common import OUT_DIR, export_glb, join_objects, reset_scene, triangle_count  # noqa: E402
+import bpy  # noqa: E402
+
+
+def join_by_material() -> None:
+    """Bake each single-material group into one mesh so distant halls stay cheap."""
+    groups: dict[str, list] = {}
+    for obj in list(bpy.context.scene.objects):
+        if obj.type != "MESH" or len(obj.data.materials) != 1:
+            continue
+        key = obj.data.materials[0].name if obj.data.materials[0] else "none"
+        groups.setdefault(key, []).append(obj)
+    for key, objs in groups.items():
+        if len(objs) < 2:
+            continue
+        joined = join_objects(f"batch-{key}", objs)
+        joined.name = f"batch-{key}"
 
 
 def main() -> int:
@@ -29,10 +45,15 @@ def main() -> int:
         print(f"  {key}: {sizes}")
     reports = []
     failed = 0
+    only = {item.strip() for item in os.environ.get("CITY_ONLY", "").split(",") if item.strip()}
     for filename, builder in JOBS:
+        if only and not any(token in filename for token in only):
+            continue
         try:
             reset_scene()
             builder()
+            if "diver_glove" not in filename:
+                join_by_material()
             tris = triangle_count()
             path = export_glb(filename)
             size = os.path.getsize(path)

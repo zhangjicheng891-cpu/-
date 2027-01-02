@@ -1,0 +1,125 @@
+{
+  "telemetry": [
+    {
+      "name": "title",
+      "file": "01-title.jpg",
+      "triangles": 163563,
+      "calls": 82,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "gate",
+      "file": "02-paifang.jpg",
+      "triangles": 194537,
+      "calls": 77,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "hall",
+      "file": "03-hall-dougong.jpg",
+      "triangles": 194881,
+      "calls": 50,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "palace",
+      "file": "04-palace-interior.jpg",
+      "triangles": 214698,
+      "calls": 54,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "market",
+      "file": "05-market-brush.jpg",
+      "triangles": 235222,
+      "calls": 82,
+      "handCount": 1,
+      "tool": "brush"
+    },
+    {
+      "name": "bells",
+      "file": "06-bells.jpg",
+      "triangles": 302707,
+      "calls": 81,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "mirrors",
+      "file": "07-mirror-beam.jpg",
+      "triangles": 209699,
+      "calls": 49,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "restore",
+      "file": "08-restore.jpg",
+      "triangles": 121591,
+      "calls": 65,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "journal",
+      "file": "09-journal.jpg",
+      "triangles": 111063,
+      "calls": 54,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "mobile",
+      "file": "10-mobile-landscape.jpg",
+      "triangles": 283147,
+      "calls": 115,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "eave",
+      "file": "11-roof-eave-from-below.jpg",
+      "triangles": 393847,
+      "calls": 66,
+      "handCount": 1,
+      "tool": "lantern"
+    },
+    {
+      "name": "bellclose",
+      "file": "12-bell-closeup.jpg",
+      "triangles": 256790,
+      "calls": 75,
+      "handCount": 1,
+      "tool": "compass"
+    },
+    {
+      "name": "intro",
+      "file": "13-intro.jpg",
+      "triangles": 218027,
+      "calls": 103,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "journal",
+      "file": "14-journal-story.jpg",
+      "triangles": 251302,
+      "calls": 69,
+      "handCount": 0,
+      "tool": "compass"
+    },
+    {
+      "name": "fauna",
+      "file": "15-fauna.jpg",
+      "triangles": 229873,
+      "calls": 82,
+      "handCount": 1,
+      "tool": "compass"
+    }
+  ],
+  "errors": []
+}

@@ -1,0 +1,89 @@
+{
+  "telemetry": [
+    {
+      "name": "title",
+      "file": "01-title.jpg",
+      "triangles": 186287,
+      "calls": 102
+    },
+    {
+      "name": "gate",
+      "file": "02-paifang.jpg",
+      "triangles": 212987,
+      "calls": 120
+    },
+    {
+      "name": "hall",
+      "file": "03-hall-dougong.jpg",
+      "triangles": 135389,
+      "calls": 57
+    },
+    {
+      "name": "palace",
+      "file": "04-palace-interior.jpg",
+      "triangles": 142024,
+      "calls": 57
+    },
+    {
+      "name": "market",
+      "file": "05-market-brush.jpg",
+      "triangles": 243027,
+      "calls": 118
+    },
+    {
+      "name": "bells",
+      "file": "06-bells.jpg",
+      "triangles": 230077,
+      "calls": 84
+    },
+    {
+      "name": "mirrors",
+      "file": "07-mirror-beam.jpg",
+      "triangles": 124379,
+      "calls": 45
+    },
+    {
+      "name": "restore",
+      "file": "08-restore.jpg",
+      "triangles": 197152,
+      "calls": 76
+    },
+    {
+      "name": "journal",
+      "file": "09-journal.jpg",
+      "triangles": 193599,
+      "calls": 66
+    },
+    {
+      "name": "mobile",
+      "file": "10-mobile-landscape.jpg",
+      "triangles": 476619,
+      "calls": 187
+    },
+    {
+      "name": "eave",
+      "file": "11-roof-eave-from-below.jpg",
+      "triangles": 166059,
+      "calls": 44
+    },
+    {
+      "name": "bellclose",
+      "file": "12-bell-closeup.jpg",
+      "triangles": 193491,
+      "calls": 88
+    },
+    {
+      "name": "intro",
+      "file": "13-intro.jpg",
+      "triangles": 430162,
+      "calls": 181
+    },
+    {
+      "name": "journal",
+      "file": "14-journal-story.jpg",
+      "triangles": 192099,
+      "calls": 82
+    }
+  ],
+  "errors": []
+}

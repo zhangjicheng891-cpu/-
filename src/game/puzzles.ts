@@ -28,9 +28,9 @@ function wrap(a: number): number {
 }
 
 export const ARTIFACTS = [
-  { id: 'ding', name: '青铜鼎', fragments: ['ding-a', 'ding-b', 'ding-c'] },
-  { id: 'vase', name: '青瓷瓶', fragments: ['vase-a', 'vase-b', 'vase-c'] },
-  { id: 'bi', name: '玉璧', fragments: ['bi-a', 'bi-b'] },
+  { id: 'ding', name: '潮祭铜鼎', fragments: ['ding-a', 'ding-b', 'ding-c'], desc: '太庙潮祭用鼎。三足两耳，腹有祭潮铭。不是炊器。' },
+  { id: 'vase', name: '龙泉青瓷梅瓶', fragments: ['vase-a', 'vase-b', 'vase-c'], desc: '东市顾氏铺中的龙泉青瓷，釉色粉青，开片细密。顾汀兰曾把它们藏到桥下。' },
+  { id: 'bi', name: '礼水玉璧', fragments: ['bi-a', 'bi-b'], desc: '地宫潮祭结尾所用玉璧。旧信仰说它礼水，其实只是把仪式做完。' },
 ] as const
 
 export type ArtifactId = (typeof ARTIFACTS)[number]['id']

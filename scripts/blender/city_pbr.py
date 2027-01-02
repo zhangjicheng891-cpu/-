@@ -152,8 +152,8 @@ def rotten_lacquer(size: int = 256) -> dict[str, str]:
     np = _np()
     grain = fbm(size, 83, 4, 18.0)
     flake = np.clip(fbm(size, 97, 4, 5.5) - 0.52, 0, 1) * 2.0
-    wood = np.stack([0.28 + grain * 0.10, 0.16 + grain * 0.06, 0.10 + grain * 0.04], axis=-1)
-    lacquer = np.stack([0.55 + grain * 0.08, 0.14 + grain * 0.04, 0.10 + grain * 0.03], axis=-1)
+    wood = np.stack([0.42 + grain * 0.10, 0.30 + grain * 0.06, 0.20 + grain * 0.04], axis=-1)
+    lacquer = np.stack([0.78 + grain * 0.10, 0.72 + grain * 0.08, 0.66 + grain * 0.07], axis=-1)
     albedo = lacquer * (1.0 - flake[..., None] * 0.7) + wood * (flake[..., None] * 0.7)
     height = grain * 0.25 + flake * 0.45
     rough = np.clip(0.32 + flake * 0.4 + grain * 0.12, 0.22, 0.9)
@@ -169,22 +169,22 @@ def glazed_tile(size: int = 256) -> dict[str, str]:
     col = np.floor(x * 8.0 + (row % 2) * 0.5)
     tile_u = (x * 8.0 + (row % 2) * 0.5) % 1.0
     tile_v = (y * 10.0) % 1.0
-    ridge = np.exp(-((tile_u - 0.5) ** 2) * 28.0)
-    grout = ((tile_u < 0.06) | (tile_u > 0.94) | (tile_v < 0.07) | (tile_v > 0.93)).astype(np.float32)
+    ridge = np.exp(-((tile_u - 0.5) ** 2) * 18.0)
+    grout = ((tile_u < 0.08) | (tile_u > 0.92) | (tile_v < 0.09) | (tile_v > 0.91)).astype(np.float32)
     n = fbm(size, 101, 4, 8.0)
     broken = (fbm(size, 113, 3, 4.0) > 0.72).astype(np.float32)
     glaze = np.stack(
         [
-            0.28 + n * 0.06 + ridge * 0.10,
-            0.42 + n * 0.08 + ridge * 0.12,
-            0.38 + n * 0.07 + ridge * 0.10,
+            0.34 + n * 0.05 + ridge * 0.08,
+            0.40 + n * 0.06 + ridge * 0.08,
+            0.36 + n * 0.05 + ridge * 0.07,
         ],
         axis=-1,
     )
     clay = np.stack([0.38 + n * 0.08, 0.28 + n * 0.05, 0.20 + n * 0.04], axis=-1)
     albedo = glaze * (1.0 - broken[..., None] * 0.65) + clay * (broken[..., None] * 0.65)
     albedo = albedo * (1.0 - grout[..., None] * 0.45) + np.array([0.22, 0.22, 0.20]) * grout[..., None]
-    height = ridge * 0.55 + (1.0 - grout) * 0.2 + n * 0.08 - broken * 0.15
+    height = ridge * 0.85 + (1.0 - grout) * 0.28 + n * 0.08 - broken * 0.15
     rough = np.clip(0.22 + grout * 0.4 + broken * 0.35 + n * 0.08, 0.16, 0.88)
     return _pack("glazed_tile", albedo, height, rough)
 
@@ -280,14 +280,27 @@ def bake_mural() -> dict[str, str]:
     Image = _image()
     from PIL import ImageDraw
 
-    size = 256
-    img = Image.new("RGB", (size, size), (118, 78, 52))
+    size = 512
+    img = Image.new("RGB", (size, size), (132, 108, 82))
     draw = ImageDraw.Draw(img)
-    draw.rectangle((16, 16, size - 16, size - 16), outline=(62, 40, 28), width=10)
-    draw.ellipse((70, 90, 250, 300), fill=(46, 92, 78))
-    draw.polygon([(280, 320), (360, 120), (450, 320)], fill=(92, 48, 36))
-    draw.rectangle((90, 340, 420, 400), fill=(38, 54, 62))
-    draw.ellipse((300, 70, 390, 150), fill=(196, 164, 82))
+    draw.rectangle((18, 18, size - 18, size - 18), outline=(78, 58, 40), width=14)
+    # tide band
+    draw.rectangle((40, 340, 472, 470), fill=(46, 78, 86))
+    for i, y in enumerate((360, 390, 420, 450)):
+        draw.arc((30, y - 18, 250, y + 28), 200, 340, fill=(78, 112, 108), width=4)
+        draw.arc((240, y - 12, 490, y + 30), 200, 340, fill=(70, 104, 102), width=4)
+    # ding, bell, and officiant silhouettes for the tide rite
+    draw.ellipse((70, 210, 170, 300), fill=(92, 78, 48))
+    draw.rectangle((108, 168, 132, 214), fill=(92, 78, 48))
+    draw.polygon([(210, 300), (250, 150), (290, 300)], fill=(86, 52, 40))
+    draw.ellipse((232, 128, 268, 164), fill=(168, 132, 64))
+    draw.rectangle((330, 190, 372, 310), fill=(74, 58, 46))
+    draw.ellipse((322, 150, 380, 200), fill=(74, 58, 46))
+    draw.ellipse((400, 168, 448, 214), fill=(168, 132, 64))
+    draw.polygon([(424, 214), (404, 310), (444, 310)], fill=(92, 78, 48))
+    # faded wash so the rite reads as old plaster, not a poster
+    wash = Image.new("RGB", (size, size), (150, 132, 108))
+    img = Image.blend(img, wash, 0.28)
     os.makedirs(CACHE_DIR, exist_ok=True)
     albedo = os.path.join(CACHE_DIR, "mural_albedo.jpg")
     img.save(albedo, quality=74)

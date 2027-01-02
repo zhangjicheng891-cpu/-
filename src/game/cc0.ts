@@ -5,8 +5,6 @@ import { extractPrimitives, simplifyGeometry, type ExtractedPrim } from './insta
 export const CC0_MODEL_IDS = [
   'giant-manta-ray',
   'barramundi-fish',
-  'goldfish-set-three-fish',
-  'koi-set-three-fish',
   'coral-brain-round',
   'coral-branch',
   'coral-fan-purple',
@@ -20,15 +18,11 @@ export type Cc0ModelId = (typeof CC0_MODEL_IDS)[number]
 export const CC0_FORWARD_YAW: Partial<Record<Cc0ModelId, number>> = {
   'giant-manta-ray': Math.PI / 2,
   'barramundi-fish': Math.PI,
-  'goldfish-set-three-fish': -Math.PI / 2,
-  'koi-set-three-fish': -Math.PI / 2,
 }
 
 export const CC0_NATIVE_FORWARD: Partial<Record<Cc0ModelId, string>> = {
   'giant-manta-ray': '+X',
   'barramundi-fish': '+Z',
-  'goldfish-set-three-fish': '-X',
-  'koi-set-three-fish': '-X',
 }
 
 export interface Cc0LoadRecord {
@@ -58,8 +52,6 @@ export const CC0_INSTANCE_IDS: Cc0ModelId[] = [
   'coral-reef-cluster-light',
   'seaweed',
   'barramundi-fish',
-  'koi-set-three-fish',
-  'goldfish-set-three-fish',
 ]
 
 export interface Cc0Library {
@@ -226,7 +218,7 @@ async function buildInstancePrims(id: Cc0ModelId, scene: THREE.Group): Promise<E
   return out
 }
 
-export async function loadCc0Assets(onProgress?: (text: string) => void): Promise<Cc0Library> {
+export async function loadCc0Assets(onProgress?: (text: string, progress: number) => void): Promise<Cc0Library> {
   const loader = new GLTFLoader()
   const texLoader = new THREE.TextureLoader()
 
@@ -252,7 +244,7 @@ export async function loadCc0Assets(onProgress?: (text: string) => void): Promis
         records.push({ id, url, ok: false, fallback: true, error: message })
       }
       done += 1
-      onProgress?.(`正在装载 CC0 模型 ${done}/${CC0_MODEL_IDS.length}…`)
+      onProgress?.(`正在装载 CC0 模型 ${done}/${CC0_MODEL_IDS.length}…`, done / CC0_MODEL_IDS.length)
     }),
   )
 
